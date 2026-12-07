@@ -2,6 +2,7 @@
 /AI_Robotix_Hackathon_Papers/
 /data/
 /outputs/
+/uploads/
 .env
 .env.*
 !.env.example

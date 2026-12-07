@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const state = { papers: [], paper: null, selectedId: null, page: 1, pageData: null, requestId: 0, paperRequestId: 0, focused: false };
+const state = { papers: [], paper: null, selectedId: null, page: 1, pageData: null, requestId: 0, paperRequestId: 0, focused: false, jobTimer: null };
 const labels = {
   "Partially supported": ["Verificación parcial", "partial"],
   "Supported": ["Verificado", "supported"],
@@ -91,20 +91,23 @@ function renderDetail() {
   }
   const [label, tone] = labels[finding.verdict] || [finding.verdict, "unassessed"];
   const isTranscription = finding.source_provenance === "paper_transcription";
-  const interpretation = isTranscription
+  const interpretation = finding.reproduction_status === "tabular_recalculation"
+    ? (finding.check_verdict === "verified" ? "El cálculo indicado se ejecutó sobre las filas de la tabla adjunta y coincide. Esto verifica ese número, no el resto del estudio." : "El cálculo indicado se ejecutó sobre la tabla adjunta y difiere. Revisa filtros, definiciones y redondeo antes de atribuir un error al paper.")
+    : isTranscription
     ? "Las cifras publicadas son coherentes entre sí. El CSV transcribe números del paper; esto no reproduce el análisis con datos individuales."
     : finding.verdict === "Not supported"
       ? "El recálculo difiere del valor publicado. Antes de proponer una corrección, hay que revisar definiciones, unidades y redondeo."
       : finding.verdict === "Cannot be assessed"
         ? "La evidencia disponible no permite comprobar esta afirmación."
         : "El recálculo concuerda con el valor publicado dentro de la tolerancia indicada.";
+  const trace = finding.analysis ? `<div class="detail-label">PASOS EJECUTADOS</div><ol class="trace-list"><li><strong>Fuente:</strong> ${escapeHtml(finding.analysis.source)} · SHA-256 ${escapeHtml(finding.analysis.sha256)}</li><li><strong>Selección:</strong> ${formatNumber(finding.analysis.rows_selected)} de ${formatNumber(finding.analysis.rows_total)} filas · ${escapeHtml(JSON.stringify(finding.analysis.filters || []))}</li><li><strong>Cálculo:</strong> ${escapeHtml(finding.analysis.operation)}(${escapeHtml(finding.analysis.column || "filas")}) · ${formatNumber(finding.analysis.rows_used)} filas utilizadas</li></ol>` : "";
   const comparison = typeof finding.computed_value === "number" ? `
     <div class="detail-label">COMPARACIÓN NUMÉRICA</div>
     <div class="formula-note">${finding.operation === "percent_of_sum" ? "Fórmula: grupo ÷ suma de los tres grupos × 100" : finding.operation === "sum" ? "Fórmula: suma de los grupos" : `Operación: ${escapeHtml(finding.operation || "cálculo")}`}</div>
     <div class="comparison"><div class="comparison-cell"><span>Publicado</span><strong>${formatNumber(finding.reported_value)}</strong></div><div class="comparison-cell recomputed"><span>Recalculado</span><strong>${formatNumber(finding.computed_value)}</strong></div></div>
     <div class="delta-line">Diferencia: ${formatNumber(finding.absolute_difference)} · Tolerancia: ${formatNumber(finding.tolerance)}</div>
     <div class="detail-label">DATOS USADOS</div>
-    <ul class="input-list">${(finding.inputs || []).map((input) => `<li><span class="input-value">${formatNumber(input.value)}</span><span class="input-location">${escapeHtml(input.location)}</span></li>`).join("")}</ul>` : "";
+    <ul class="input-list">${(finding.inputs || []).map((input) => `<li><span class="input-value">${formatNumber(input.value)}</span><span class="input-location">${escapeHtml(input.location)}</span></li>`).join("")}</ul>${trace}` : "";
   $("insight-detail").innerHTML = `
     <div class="detail-header"><span class="status-chip ${tone}">${escapeHtml(label)}</span><span class="detail-page">PDF · pág. ${pageOf(finding) || "—"}</span></div>
     <h4 class="detail-title">${escapeHtml(finding.claim)}</h4>
@@ -204,7 +207,77 @@ async function selectPaper(id) {
     toast(error.message);
   }
 }
+async function refreshPapers(selectedId) {
+  const data = await getJSON("/api/papers");
+  state.papers = data.papers;
+  renderPaperNav();
+  if (selectedId && state.papers.some((paper) => paper.id === selectedId)) await selectPaper(selectedId);
+}
+function setJobStatus(message, tone = "") {
+  const element = $("job-status");
+  element.textContent = message;
+  element.className = `job-status ${tone}`;
+}
+async function pollJob(id, paperId) {
+  try {
+    const job = await getJSON(`/api/jobs/${encodeURIComponent(id)}`);
+    if (job.status === "completed") {
+      $("run-review").disabled = false;
+      setJobStatus("Revisión terminada. Los hallazgos y las anotaciones ya están disponibles.");
+      await refreshPapers(paperId);
+    } else if (job.status === "failed") {
+      $("run-review").disabled = false;
+      setJobStatus(`La revisión falló: ${job.error}`, "failed");
+    } else {
+      setJobStatus("Revisando citas y ejecutando los cálculos disponibles… Esta etapa puede tardar varios minutos.", "running");
+      state.jobTimer = setTimeout(() => pollJob(id, paperId), 1800);
+    }
+  } catch (error) {
+    $("run-review").disabled = false;
+    setJobStatus(error.message, "failed");
+  }
+}
 function connectEvents() {
+  $("paper-files").addEventListener("change", (event) => {
+    const files = [...event.target.files];
+    $("drop-title").textContent = files.length ? files.map((file) => file.name).join(" · ") : "Elige archivos o arrástralos aquí";
+    $("drop-description").textContent = files.length ? `${files.length} archivo${files.length === 1 ? "" : "s"} seleccionado${files.length === 1 ? "" : "s"}` : "PDF + datos · o un ZIP · hasta 75 MB por archivo";
+  });
+  const drop = $("drop-zone");
+  for (const name of ["dragenter", "dragover"]) drop.addEventListener(name, (event) => { event.preventDefault(); drop.classList.add("dragging"); });
+  for (const name of ["dragleave", "drop"]) drop.addEventListener(name, (event) => { event.preventDefault(); drop.classList.remove("dragging"); });
+  drop.addEventListener("drop", (event) => { $("paper-files").files = event.dataTransfer.files; $("paper-files").dispatchEvent(new Event("change")); });
+  $("upload-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const files = [...$("paper-files").files];
+    if (!files.length) return;
+    const form = new FormData();
+    files.forEach((file) => form.append("files", file));
+    $("upload-button").disabled = true;
+    setJobStatus("Adjuntando archivos y comprobando el PDF…", "running");
+    try {
+      const response = await fetch("/api/uploads", { method: "POST", body: form });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `Error HTTP ${response.status}`);
+      await refreshPapers(data.id);
+      setJobStatus("Paper adjuntado. Selecciona el motor y pulsa «Analizar paper seleccionado».");
+      $("upload-form").reset();
+      $("drop-title").textContent = "Elige archivos o arrástralos aquí";
+    } catch (error) { setJobStatus(error.message, "failed"); }
+    finally { $("upload-button").disabled = false; }
+  });
+  $("run-review").addEventListener("click", async () => {
+    if (!state.paper) return setJobStatus("Selecciona un paper primero.", "failed");
+    const paperId = state.paper.id;
+    $("run-review").disabled = true;
+    setJobStatus("Iniciando revisión…", "running");
+    try {
+      const response = await fetch(`/api/papers/${encodeURIComponent(paperId)}/reviews`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: $("provider-select").value, max_claims: Number($("claims-count").value) }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `Error HTTP ${response.status}`);
+      await pollJob(data.id, paperId);
+    } catch (error) { $("run-review").disabled = false; setJobStatus(error.message, "failed"); }
+  });
   $("paper-nav").addEventListener("click", (event) => {
     const button = event.target.closest("[data-paper]");
     if (button) selectPaper(button.dataset.paper);

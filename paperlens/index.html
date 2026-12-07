@@ -32,7 +32,7 @@
       </nav>
       <div class="sidebar-bottom">
         <div class="privacy-card"><span class="privacy-icon">✦</span><div><strong>Revisión local</strong><span>El visor lee tus archivos en este equipo.</span></div></div>
-        <span class="sidebar-footnote">PaperLens <span class="version">v0.3</span> · Hecho para investigar con rigor.</span>
+        <span class="sidebar-footnote">PaperLens <span class="version">v0.4</span> · Hecho para investigar con rigor.</span>
       </div>
     </aside>
 
@@ -47,6 +47,13 @@
         <section class="hero enter" aria-labelledby="page-title">
           <div class="hero-copy"><div class="eyebrow"><span class="eyebrow-line"></span> EVIDENCIA CIENTÍFICA, SIN CAJAS NEGRAS</div><h1 id="page-title">Ve más allá del <em>abstract.</em></h1><p>Cada hallazgo, su cita exacta, su cálculo y sus límites. Todo sobre el paper original.</p></div>
           <div class="hero-art" aria-hidden="true"><div class="art-ring ring-outer"></div><div class="art-ring ring-inner"></div><div class="art-orbit"></div><div class="art-core"><svg viewBox="0 0 64 64" fill="none"><path d="M15 15h25a9 9 0 0 1 0 18H15V15Zm0 0v35m0-17h25" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="45" cy="45" r="10" fill="#edc88e" stroke="#17373b" stroke-width="3"/></svg></div><span class="art-spark spark-one">✧</span><span class="art-spark spark-two">✦</span></div>
+        </section>
+
+        <section class="ingest-panel enter delay-one" aria-labelledby="ingest-title">
+          <div class="ingest-intro"><span class="section-kicker">NUEVA REVISIÓN</span><h2 id="ingest-title">Adjunta tu investigación</h2><p>Sube un PDF con sus tablas CSV o Excel, o un ZIP que contenga <code>paper.pdf</code> y los materiales. Los archivos quedan en este equipo.</p></div>
+          <form id="upload-form" class="ingest-form"><label class="drop-zone" id="drop-zone"><input id="paper-files" type="file" accept=".pdf,.zip,.csv,.xlsx,.xls,.txt,.md,.r,.py,.rda" multiple required><span class="drop-icon">↥</span><strong id="drop-title">Elige archivos o arrástralos aquí</strong><small id="drop-description">PDF + datos · o un ZIP · hasta 75 MB por archivo</small></label><button class="button button-primary" type="submit" id="upload-button">Adjuntar paper</button></form>
+          <div class="run-controls"><label for="provider-select">Motor de análisis</label><select id="provider-select"><option value="gemini">Gemini · económico</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic · análisis final</option><option value="local">Plan local · solo Meigs</option></select><label for="claims-count">Afirmaciones</label><input id="claims-count" type="number" min="1" max="30" value="12"><button class="button button-run" id="run-review" type="button">▶ Analizar paper seleccionado</button></div>
+          <div class="job-status" id="job-status" role="status" aria-live="polite">Selecciona un paper y pulsa «Analizar» para generar una revisión.</div>
         </section>
 
         <section class="paper-heading enter delay-one"><div><div class="section-kicker">PAPER SELECCIONADO</div><h2 id="paper-title">Cargando colección…</h2><p id="paper-subtitle">Preparando el espacio de revisión.</p></div><div class="paper-heading-actions"><span class="review-state" id="review-state"><span class="state-dot"></span> Revisión disponible</span><a class="button button-outline" id="download-pdf" href="#" download aria-disabled="true"><span class="button-icon">⇩</span> PDF comentado</a></div></section>

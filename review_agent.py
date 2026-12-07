@@ -17,7 +17,7 @@ from openpyxl import load_workbook
 from pypdf import PdfReader
 
 
-MAX_PDF_CHARS = 65_000
+MAX_PDF_CHARS = 140_000
 MAX_DATA_CHARS = 28_000
 MAX_PREVIEW_ROWS = 14
 MAX_PREVIEW_SHEETS = 12
@@ -80,6 +80,21 @@ def reported_number_in_quote(value: float, quote: str) -> bool:
         except ValueError:
             continue
     return False
+
+
+def rounding_limit(value: float, quote: str) -> float:
+    """Maximum defensible absolute tolerance from the printed decimal precision."""
+    limits = []
+    for token in re.findall(r"(?<!\w)[+-]?(?:\d[\d,]*\.?\d*|\.\d+)(?!\w)", quote):
+        try:
+            if math.isclose(float(token.replace(",", "")), value, rel_tol=1e-9, abs_tol=1e-12):
+                decimals = len(token.split(".", 1)[1]) if "." in token else 0
+                limits.append(0.5 * 10 ** -decimals)
+        except ValueError:
+            continue
+    if not limits:
+        raise ValueError("Reported value is absent from verified PDF quote")
+    return min(limits) + 1e-9
 
 
 def spreadsheet_preview(path: Path) -> str:
@@ -203,6 +218,7 @@ def prompt_context(folder: Path, pages: dict[int, str]) -> tuple[str, str]:
         paper.append(f"--- PDF page {number} ---\n{excerpt}")
         remaining -= len(excerpt)
     data = []
+    data.append("--- FILE INVENTORY ---\n" + json.dumps([p.relative_to(folder).as_posix() for p in sorted(folder.rglob("*")) if p.is_file()][:500], ensure_ascii=False))
     remaining = MAX_DATA_CHARS
     for path in sorted(folder.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in {".csv", ".xlsx", ".xls"}:
@@ -216,12 +232,41 @@ def prompt_context(folder: Path, pages: dict[int, str]) -> tuple[str, str]:
         remaining -= len(preview)
         if remaining <= 0:
             break
+    supplement_budget = 25_000
+    for path in sorted(folder.rglob("*")):
+        if supplement_budget <= 0 or not path.is_file() or path.name == "paper.pdf":
+            continue
+        relative = path.relative_to(folder).as_posix()
+        if path.suffix.lower() == ".pdf":
+            try:
+                text = "\n".join(f"page {index}: {page.extract_text() or ''}" for index, page in enumerate(PdfReader(path).pages[:30], 1))
+            except Exception as exc:
+                text = f"[supplement extraction failed: {type(exc).__name__}]"
+        elif path.suffix.lower() in {".txt", ".md", ".r"} and path.stat().st_size < 2_000_000:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        else:
+            continue
+        excerpt = text[:min(8_000, supplement_budget)]
+        data.append(f"--- SUPPLEMENT {relative} ---\n{excerpt}")
+        supplement_budget -= len(excerpt)
+    from reproduction_engine import table_schema
+
+    schemas = []
+    for path in sorted(folder.rglob("*")):
+        if path.is_file() and path.suffix.lower() in {".csv", ".xlsx", ".xls"}:
+            try:
+                schema = table_schema(path)
+                schema["path"] = path.relative_to(folder).as_posix()
+                schemas.append(schema)
+            except Exception as exc:
+                schemas.append({"path": path.relative_to(folder).as_posix(), "error": str(exc)[:200]})
+    data.append("--- TABLE SCHEMAS ---\n" + json.dumps(schemas, ensure_ascii=False)[:30_000])
     return "\n".join(paper), "\n".join(data)
 
 
 def build_prompt(folder: Path, pages: dict[int, str], max_claims: int) -> str:
     pdf_text, data_text = prompt_context(folder, pages)
-    return f"""You are planning a reproducibility audit. Use ONLY the material below. Propose at most {max_claims} important quantitative claims. Return one JSON object with key 'claims' (array). Each claim has: 'claim' (short text), 'page' (1-based PDF page), 'quote' (an EXACT contiguous excerpt of at least 12 characters from that PDF page), 'reported_value' (number or null), 'operation' (one of sum, difference, ratio, percent, percent_of_sum, mean, product, or null), 'inputs' (array of numeric source cells), and 'tolerance' (nonnegative absolute numeric tolerance). The reported_value MUST occur as a numeral in the exact quote on the specified PDF page. Do not propose a total or percentage calculated from the paper's component numbers as though the authors explicitly reported it. For CSV input use {{'path':'data/file.csv','row':2,'column':3}} where row and column are 1-based and include the header row. For Excel input use {{'path':'data/file.xlsx','sheet':'Sheet1','cell':'B2'}}. For percent_of_sum, the first input is the numerator and all remaining inputs are summed for the denominator. An operation must actually recompute the precise reported value using only the listed cells; otherwise set operation null and inputs []. Never supply a number or location not visible below. Do not claim that published summary values reproduce an original participant-level analysis. Return JSON only.
+    return f"""You are planning a reproducibility audit, not summarizing a paper. Use ONLY the material below. Cover up to {max_claims} important quantitative claims from methods, results, tables and figures. Return one JSON object with key 'claims' (array). Each claim has: 'claim' (short text), 'page' (1-based PDF page), 'quote' (an EXACT contiguous excerpt of at least 12 characters from that PDF page), 'reported_value' (number or null), 'operation' (one of sum, difference, ratio, percent, percent_of_sum, mean, product, or null), 'inputs' (array of numeric source cells), 'analysis' (a tabular analysis object or null), and 'tolerance' (nonnegative absolute numeric tolerance). The reported_value MUST occur as a numeral in the exact quote on the specified PDF page. Do not propose a total or percentage calculated from the paper's component numbers as though the authors explicitly reported it. For CSV input use {{'path':'data/file.csv','row':2,'column':3}} where row and column are 1-based and include the header row. For Excel input use {{'path':'data/file.xlsx','sheet':'Sheet1','cell':'B2'}}. For percent_of_sum, the first input is the numerator and all remaining inputs are summed for the denominator. Prefer analysis over individual cells when the table has independent observational rows. Analysis schema: {{'path':'data/file.csv','sheet':null,'operation':'count|sum|mean|median|stdev|min|max|proportion|correlation|group_count|group_mean','column':'exact column name or null','other_column':'exact column name or null','filters':[{{'column':'exact name','operator':'eq|ne|gt|ge|lt|le','value':'literal value'}}], 'group_value':'literal value or null', 'numerator_value':'literal value or null', 'scale':'percent or null'}}. A group_count counts rows with other_column equal to group_value; group_mean takes the mean of column within that group. Proportion counts numerator_value occurrences in column divided by selected rows; scale percent multiplies by 100. Use only column names and files present in TABLE SCHEMAS. Do not equate a descriptive calculation with reproducing a regression, model or full study. Use analysis ONLY when its specified operation truly matches the published metric; otherwise null. If no defensible calculation exists, set operation and analysis null and inputs []. Include important unassessable claims rather than inventing evidence. Never supply a number or location not visible below. Return JSON only.
 
 PAPER FOLDER: {folder.name}
 PAPER:\n{pdf_text}
@@ -283,6 +328,7 @@ def evaluate(folder: Path, pages: dict[int, str], proposal: dict[str, Any], numb
         "quote": proposal.get("quote", ""),
         "citation_verified": False,
         "verdict": "Cannot be assessed",
+        "check_verdict": "unassessable",
         "reproduction_status": "not_run",
         "reason": "",
     }
@@ -290,6 +336,31 @@ def evaluate(folder: Path, pages: dict[int, str], proposal: dict[str, Any], numb
         result["reason"] = "Proposed PDF quote or page could not be verified; no finding accepted."
         return result
     result["citation_verified"] = True
+    if isinstance(proposal.get("analysis"), dict):
+        try:
+            from reproduction_engine import execute_table_analysis
+
+            trace = execute_table_analysis(folder, proposal["analysis"])
+            computed = trace["value"]
+            reported = float(proposal["reported_value"])
+            tolerance = float(proposal.get("tolerance", 0))
+            if not all(map(math.isfinite, [computed, reported, tolerance])) or tolerance < 0:
+                raise ValueError("Nonfinite result or invalid tolerance")
+            if not reported_number_in_quote(reported, str(proposal["quote"])):
+                raise ValueError("Reported value is absent from verified PDF quote")
+            if tolerance > rounding_limit(reported, str(proposal["quote"])):
+                raise ValueError("Tolerance exceeds the rounding precision visible in the PDF")
+            delta = abs(computed - reported)
+            result.update({"analysis": trace, "operation": trace["operation"], "reported_value": reported,
+                           "computed_value": computed, "absolute_difference": delta, "tolerance": tolerance,
+                           "reproduction_status": "tabular_recalculation",
+                           "check_verdict": "verified" if delta <= tolerance else "contradicted",
+                           "verdict": "Partially supported" if delta <= tolerance else "Not supported",
+                           "reason": "The stated operation was rerun on supplied table rows and agrees within tolerance. This does not reproduce other methods or the full study." if delta <= tolerance else "The stated operation was rerun on supplied table rows and differs beyond tolerance. Inspect cohort definition, preprocessing and rounding before treating this as a paper error."})
+            return result
+        except (TypeError, ValueError, KeyError, IndexError, OSError) as exc:
+            result["reason"] = f"Tabular analysis could not be validated: {exc}"
+            return result
     operation = proposal.get("operation")
     inputs = proposal.get("inputs")
     if operation is None or not isinstance(inputs, list) or not inputs:
@@ -306,6 +377,8 @@ def evaluate(folder: Path, pages: dict[int, str], proposal: dict[str, Any], numb
             raise ValueError("Nonfinite result or invalid tolerance")
         if not reported_number_in_quote(reported, str(proposal["quote"])):
             raise ValueError("Reported value is absent from the verified PDF quote")
+        if tolerance > rounding_limit(reported, str(proposal["quote"])):
+            raise ValueError("Tolerance exceeds the rounding precision visible in the PDF")
     except (TypeError, ValueError, KeyError, IndexError, OSError) as exc:
         result["reason"] = f"Calculation could not be validated: {exc}"
         return result
@@ -317,6 +390,7 @@ def evaluate(folder: Path, pages: dict[int, str], proposal: dict[str, Any], numb
         "absolute_difference": abs(computed - reported),
         "tolerance": tolerance,
         "reproduction_status": "published_summary_recalculation",
+        "check_verdict": "verified" if abs(computed - reported) <= tolerance else "contradicted",
         "verdict": "Partially supported" if abs(computed - reported) <= tolerance else "Not supported",
         "reason": "Published summary arithmetic agrees within tolerance; original analysis was not rerun." if abs(computed - reported) <= tolerance else "Published summary arithmetic differs beyond tolerance; inspect definitions and rounding before inferring a study-level error.",
     })
@@ -331,11 +405,16 @@ def render_dossier(report: dict[str, Any]) -> str:
     for item in report["claims"]:
         lines += [f"### {item['id']}. {item['claim'] or 'Unspecified claim'}", "", f"- Verdict: **{item['verdict']}**", f"- Source: {item['paper_location']}", f"- Verified PDF citation: {'yes' if item['citation_verified'] else 'no'}", f"- Quoted evidence: {json.dumps(item['quote'], ensure_ascii=False)}", f"- Reproduction status: {item['reproduction_status']}"]
         if "computed_value" in item:
-            lines += [f"- Calculation: `{item['operation']}` on " + ", ".join(f"{v['value']} ({v['location']})" for v in item["inputs"]), f"- Reported: {item['reported_value']}; computed: {item['computed_value']:.8g}; absolute difference: {item['absolute_difference']:.8g}; tolerance: {item['tolerance']}"]
+            if "analysis" in item:
+                trace = item["analysis"]
+                lines += [f"- Calculation: `{item['operation']}` on {trace['source']} (SHA-256 {trace['sha256']}); {trace['rows_used']} rows used, filters {json.dumps(trace['filters'], ensure_ascii=False)}"]
+            else:
+                lines += [f"- Calculation: `{item['operation']}` on " + ", ".join(f"{v['value']} ({v['location']})" for v in item["inputs"])]
+            lines += [f"- Reported: {item['reported_value']}; computed: {item['computed_value']:.8g}; absolute difference: {item['absolute_difference']:.8g}; tolerance: {item['tolerance']}"]
         lines += [f"- Limit: {item['reason']}", ""]
     if not report["claims"]:
         lines += ["No claim passed the planning stage. The paper remains unassessed.", ""]
-    lines += ["## Data and code check", "", f"Inventoried {len(report['inventory'])} files. See `report.json` for hashes. Only listed arithmetic checks were executed; supplied code and full statistical pipelines were not run in this first version.", "", "## Reporting gaps", "", "Claims without verified locations or sufficient numeric inputs are marked Cannot be assessed. This first version does not inspect figures visually or run R objects or author code.", "", "## Questions for the authors", "", "Which underlying participant-level data, analysis scripts, and exact preprocessing settings can be made available for independent reruns?", "", "## Recommendation", "", "No publication recommendation is made by this first-pass tool; a human reviewer must inspect the dossier and remaining evidence.", ""]
+    lines += ["## Data and code check", "", f"Inventoried {len(report['inventory'])} files. See `report.json` for hashes. Listed arithmetic and tabular calculations were executed when possible. Supplied code and full statistical pipelines were not run.", "", "## Reporting gaps", "", "Claims without verified locations or sufficient numeric inputs are marked Cannot be assessed. This version does not inspect figures visually or run R objects or author code.", "", "## Questions for the authors", "", "Which underlying participant-level data, analysis scripts, and exact preprocessing settings can be made available for independent reruns?", "", "## Recommendation", "", "No publication recommendation is made by this first-pass tool; a human reviewer must inspect the dossier and remaining evidence.", ""]
     return "\n".join(lines)
 
 
@@ -366,11 +445,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, default=Path("outputs"))
     parser.add_argument("--provider", choices=["gemini", "openai", "anthropic"], default="gemini")
     parser.add_argument("--model", help="Override the provider's default model")
-    parser.add_argument("--max-claims", type=int, default=4)
+    parser.add_argument("--max-claims", type=int, default=12)
     parser.add_argument("--plan", type=Path, help="Use a source-checked local audit plan without an API call (one paper folder only)")
     args = parser.parse_args(argv)
-    if not args.input.is_dir() or args.max_claims < 1 or args.max_claims > 10:
-        parser.error("--input must be a folder and --max-claims must be 1 through 10")
+    if not args.input.is_dir() or args.max_claims < 1 or args.max_claims > 30:
+        parser.error("--input must be a folder and --max-claims must be 1 through 30")
     model = args.model or {"gemini": "gemini-3.5-flash-lite", "openai": "gpt-6.2-sol", "anthropic": "claude-opus-5-5"}[args.provider]
     key_name = {"gemini": "GEMINI_API_KEY", "openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}[args.provider]
     if args.plan is None and not os.getenv(key_name):

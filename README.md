@@ -1,6 +1,6 @@
 # PaperLens: visual scientific review
 
-**Version 0.3** combines a visual PDF review workspace with a conservative claim-checking engine. Gemini 3.5 Flash-Lite (default) or GPT-6.2 Sol proposes quantitative claims and calculations; Python verifies the proposed PDF quote and spreadsheet cells, executes a small whitelist of arithmetic operations, and records the limits of each check. A match with numbers transcribed from a publication is labeled **Partially supported**, never a full reproduction of the underlying study.
+**Version 0.4** accepts a PDF plus supporting tables or a ZIP, launches a review from the browser, and shows the original PDF beside each finding. The selected AI proposes important quantitative claims and a calculation plan. Python verifies the exact quote and reported number, then executes supported calculations on supplied CSV/Excel rows or individual cells. Each result records its source hash, operation, inputs or filters, row count, difference and evidence limit. A numerical match is a verification of that specific calculation, not a claim that the full study has been reproduced.
 
 ## Install
 
@@ -23,7 +23,7 @@ $env:GEMINI_API_KEY = [System.Net.NetworkCredential]::new("", $secret).Password
 Remove-Variable secret
 ```
 
-For macOS/Linux, use `export GEMINI_API_KEY="your-key-here"`. Free-tier availability and limits depend on the project and region. Google's free tier may use submitted content to improve its products; check whether that is acceptable for the material you submit. The program sends bounded PDF text and data previews, not entire files.
+For macOS/Linux, use `export GEMINI_API_KEY="your-key-here"`. Free-tier availability and limits depend on the project and region. Google's free tier may use submitted content to improve its products; check whether that is acceptable for the material you submit. The program sends bounded paper and supplement text, table schemas and data previews to the selected model; the full uploaded files remain local.
 
 To use OpenAI instead, set `OPENAI_API_KEY` in the same manner and add `--provider openai` to the run command. OpenAI API billing is separate from a ChatGPT subscription. For a later, more demanding check, set `ANTHROPIC_API_KEY` and use `--provider anthropic`; its default model is `claude-opus-5-5`. The key stays in your terminal session and is never entered in the PaperLens interface.
 
@@ -41,7 +41,7 @@ Then run the full collection:
 py -3.14 review_agent.py --provider gemini --input AI_Robotix_Hackathon_Papers --output outputs
 ```
 
-On macOS/Linux, replace `py -3.14` with `python`. The default provider is Gemini with model `gemini-3.5-flash-lite`; OpenAI uses `gpt-6.2-sol`; Anthropic uses `claude-opus-5-5`. Optional flags: `--model` and `--max-claims` (default 4, maximum 10). Each paper gets `outputs/<folder>/dossier.md` and `report.json`; `outputs/collection_summary.md` and `.json` list success or failure. An API or extraction failure still produces an error dossier for that paper. The process returns a nonzero exit code if any paper fails.
+On macOS/Linux, replace `py -3.14` with `python`. The configured default provider is Gemini with model `gemini-3.5-flash-lite`; OpenAI uses `gpt-6.2-sol`; Anthropic uses `claude-opus-5-5`. Optional flags: `--model` and `--max-claims` (default 12, maximum 30). Each paper gets `outputs/<folder>/dossier.md` and `report.json`; `outputs/collection_summary.md` and `.json` list success or failure. An API or extraction failure still produces an error dossier for that paper. The process returns a nonzero exit code if any paper fails.
 
 ## PaperLens visual workspace
 
@@ -59,25 +59,27 @@ py -3.14 review_agent.py --input "AI_Robotix_Hackathon_Papers\01_Meigs_2008_Type
 
 The CSV in this plan transcribes published summary numbers. Matching the paper therefore shows internal consistency, not independent replication of the Framingham participant-level analysis.
 
-Open `http://localhost:8502`. The interface lists all five papers. It opens original PDFs even when a review is still pending; papers with a report show clickable, source-linked highlights and a finding panel with the quote, formula, reported and recomputed values, inputs, and evidence limits. Page navigation, finding selection, focus mode, and the responsive mobile menu have lightweight animations. Download **PDF comentado** to get a copy of the original paper with native PDF annotations. The original file is never modified. The server binds to `127.0.0.1` by default, and the viewer checks the PDF hash against the review's inventory before displaying any findings.
+Open `http://localhost:8502`. You can attach **one main PDF** and optional CSV/Excel/text/code files, or **one ZIP** with `paper.pdf` and all its materials. Choose the provider and claim count, then press **Analizar paper seleccionado**. The Gemini/OpenAI/Anthropic key must be set in the **same terminal that starts this server**; a key set in another PowerShell window is not inherited. The browser shows progress, then reloads the PDF and findings automatically. For the supplied Meigs folder, select **Plan local** to test the full interface without API usage. The local plan only checks published summary arithmetic.
 
-Colors: red means a possible arithmetic discrepancy, blue means a partial summary check, amber means the finding cannot yet be assessed. If the PDF text renderer cannot locate an exact quote, the exported PDF leaves a page note instead of silently marking unrelated text. The UI visualizes the agent's findings; it does not create new scientific checks or assert author corrections on its own. Stop the server with Ctrl+C. The earlier Streamlit interface remains available with `py -3.14 -m streamlit run review_viewer.py`.
+The interface lists the five starter papers and any uploads. It opens PDFs without a review; reviewed papers show clickable source highlights, the quote, reported and recomputed values, inputs or table execution trace, and evidence limits. Download **PDF comentado** to get a copy of the original with native annotations. The original file is never modified. The server binds to `127.0.0.1` by default, and the viewer checks the PDF hash against the review's inventory before displaying findings. Uploaded files are stored in the ignored `uploads/` folder on this computer; outputs are in the ignored `outputs/` folder. This is a local app, so other devices need their own clone and material files or a future deployment.
 
-## What version 0.1 actually checks
+Colors: red means a possible numeric discrepancy, green means a checked calculation, amber means the finding cannot yet be assessed. If the PDF text renderer cannot locate an exact quote, the exported PDF leaves a page note instead of silently marking unrelated text. The UI visualizes the agent's findings; it does not assert author corrections on its own. Stop the server with Ctrl+C. The earlier Streamlit interface remains available with `py -3.14 -m streamlit run review_viewer.py`.
+
+## What this version checks
 
 1. Inventory files and SHA-256 hashes; extract `paper.pdf` text page by page.
-2. Show the model a bounded PDF excerpt plus small previews of CSV/XLS/XLSX data. Ask for exact PDF quotes and cell addresses.
+2. Show the model bounded PDF text, supplement excerpts, file inventory, table schemas and small CSV/XLS/XLSX previews. Ask for exact PDF quotes and a defensible calculation plan.
 3. Reject a proposed citation if the quote does not occur on the proposed PDF page. Reject a reported number if it is absent from that quote.
-4. Read cells directly and run `sum`, `difference`, `ratio`, `percent`, `percent_of_sum`, `mean`, or `product`. Reject missing cells, nonnumeric values, path escapes, invalid tolerances, and division by zero.
-5. Report the computed value, reported value, tolerance, source locations, and a conservative verdict.
+4. Read cells directly and run `sum`, `difference`, `ratio`, `percent`, `percent_of_sum`, `mean`, or `product`; or execute `count`, `sum`, `mean`, `median`, `stdev`, `min`, `max`, `proportion`, `correlation`, `group_count`, or `group_mean` across table rows with up to four specified filters. Reject missing columns, nonnumeric values, path escapes, invalid tolerances, and unsupported operations. Uploaded code is inventoried but never executed.
+5. Report the computed value, published value, tolerance bounded by printed precision, source location and SHA-256, row counts, and a conservative verdict. The JSON includes `check_verdict` (`verified`, `contradicted`, `unassessable`) for the specific calculation and `reproduction_status` for its scope.
 
 The model cannot execute arbitrary code. Source files remain local; text excerpts and data previews are sent to the selected API for claim planning. No web retrieval is performed by this version.
 
 ## Limits and documented failure
 
-This is a **first version**, not the finished hackathon submission. It does not run author R code or full statistical pipelines, inspect figures visually, fetch cited public files, verify qualitative methods, or write a substantive cross-paper synthesis. PDF text extraction can mangle characters or tables. If the model quotes a visually correct sentence with different extracted characters, the validator rejects it and marks the claim **Cannot be assessed**. That is a documented false negative: it sacrifices coverage to avoid accepting an invented citation. Likewise, a calculation using only values transcribed from the paper checks internal arithmetic, not the original participant-level analysis.
+This is a **working first version**, not a universal reproduction engine. It does not run author R code or full statistical pipelines, inspect figures visually, fetch cited public files, verify qualitative methods, or write a substantive cross-paper synthesis. It proposes at most 12 claims by default rather than exhaustively checking every statement. PDF text extraction can mangle characters or tables. If the model quotes a visually correct sentence with different extracted characters, the validator rejects it and marks the claim **Cannot be assessed**. That is a documented false negative: it sacrifices coverage to avoid accepting an invented citation. Likewise, a calculation using only values transcribed from the paper checks internal arithmetic, not the original participant-level analysis.
 
-**Observed failure in the first live run (Meigs):** the model proposed totals of 2,434 participants and 255 cases from the three Figure 1B groups, but cited a sentence containing only the component counts. Both claims were marked Cannot be assessed. A checked local plan now verifies four explicitly reported Figure 1 numbers without an API call. The model prompt also requires the reported number in the exact source quote; a new live model run is still needed to evaluate that prompt change.
+**Observed failure in the first live run (Meigs):** the model proposed totals of 2,434 participants and 255 cases from the three Figure 1B groups, but cited a sentence containing only the component counts. Both claims were marked Cannot be assessed. A checked local plan verifies four explicitly reported Figure 1 numbers without an API call. The model prompt now requires the reported number in the exact source quote; a new live model run is still needed to evaluate that change and the new tabular plans.
 
 Some papers may therefore receive few or no checked claims. The output is meant for human inspection, not an automatic publication decision. See [APPROACH.md](APPROACH.md) for the next implementation steps.
 
