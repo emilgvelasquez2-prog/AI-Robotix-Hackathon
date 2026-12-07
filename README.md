@@ -57,6 +57,8 @@ The model cannot execute arbitrary code. Source files remain local; text excerpt
 
 This is a **first version**, not the finished hackathon submission. It does not run author R code or full statistical pipelines, inspect figures visually, fetch cited public files, verify qualitative methods, or write a substantive cross-paper synthesis. PDF text extraction can mangle characters or tables. If the model quotes a visually correct sentence with different extracted characters, the validator rejects it and marks the claim **Cannot be assessed**. That is a documented false negative: it sacrifices coverage to avoid accepting an invented citation. Likewise, a calculation using only values transcribed from the paper checks internal arithmetic, not the original participant-level analysis.
 
+**Observed failure in the first live run (Meigs):** the model proposed totals of 2,434 participants and 255 cases from the three Figure 1B groups, but cited a sentence containing only the component counts. Both claims were marked Cannot be assessed because the quoted evidence did not contain the proposed reported totals. The prompt now requires an exact quote containing any proposed reported number and forbids labeling a derived total as explicitly reported. A subsequent live rerun is still needed to measure whether this reduces the failure.
+
 Some papers may therefore receive few or no checked claims. The output is meant for human inspection, not an automatic publication decision. See [APPROACH.md](APPROACH.md) for the next implementation steps.
 
 ## Test without API usage

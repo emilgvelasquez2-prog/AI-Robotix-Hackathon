@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from pypdf import PdfWriter
 
-from review_agent import calculate, evaluate, propose_claims, read_numeric_cell, review_folder, safe_file
+from review_agent import build_prompt, calculate, evaluate, propose_claims, read_numeric_cell, review_folder, safe_file
 
 
 class ReviewAgentTests(unittest.TestCase):
@@ -70,11 +70,18 @@ class ReviewAgentTests(unittest.TestCase):
 
     def test_report_artifacts_created_with_mock_planner(self):
         output = Path(self.temp.name) / "out"
+        output.mkdir()
+        (output / "error.txt").write_text("previous run failed", encoding="utf-8")
         with patch("review_agent.propose_claims", return_value=[self.proposal()]), patch("review_agent.read_pdf", return_value={1: self.proposal()["quote"]}):
             report = review_folder(self.folder, output, "mock-model", 1)
         self.assertEqual(len(report["claims"]), 1)
         self.assertTrue((output / "dossier.md").is_file())
         self.assertTrue((output / "report.json").is_file())
+        self.assertFalse((output / "error.txt").exists())
+
+    def test_prompt_requires_reported_number_in_exact_quote(self):
+        prompt = build_prompt(self.folder, {1: self.proposal()["quote"]}, 2)
+        self.assertIn("reported_value MUST occur as a numeral in the exact quote", prompt)
 
     def test_gemini_provider_uses_json_response_without_network(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "test-only"}), patch("google.genai.Client") as client:

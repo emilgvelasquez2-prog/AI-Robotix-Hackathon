@@ -216,7 +216,7 @@ def prompt_context(folder: Path, pages: dict[int, str]) -> tuple[str, str]:
 
 def build_prompt(folder: Path, pages: dict[int, str], max_claims: int) -> str:
     pdf_text, data_text = prompt_context(folder, pages)
-    return f"""You are planning a reproducibility audit. Use ONLY the material below. Propose at most {max_claims} important quantitative claims. Return one JSON object with key 'claims' (array). Each claim has: 'claim' (short text), 'page' (1-based PDF page), 'quote' (an EXACT contiguous excerpt of at least 12 characters from that PDF page), 'reported_value' (number or null), 'operation' (one of sum, difference, ratio, percent, mean, product, or null), 'inputs' (array of numeric source cells), and 'tolerance' (nonnegative absolute numeric tolerance). For CSV input use {{'path':'data/file.csv','row':2,'column':3}} where row and column are 1-based and include the header row. For Excel input use {{'path':'data/file.xlsx','sheet':'Sheet1','cell':'B2'}}. An operation must actually recompute the precise reported value using only the listed cells; otherwise set operation null and inputs []. Never supply a number or location not visible below. Do not claim that published summary values reproduce an original participant-level analysis. Return JSON only.
+    return f"""You are planning a reproducibility audit. Use ONLY the material below. Propose at most {max_claims} important quantitative claims. Return one JSON object with key 'claims' (array). Each claim has: 'claim' (short text), 'page' (1-based PDF page), 'quote' (an EXACT contiguous excerpt of at least 12 characters from that PDF page), 'reported_value' (number or null), 'operation' (one of sum, difference, ratio, percent, mean, product, or null), 'inputs' (array of numeric source cells), and 'tolerance' (nonnegative absolute numeric tolerance). The reported_value MUST occur as a numeral in the exact quote on the specified PDF page. Do not propose a total or percentage calculated from the paper's component numbers as though the authors explicitly reported it. For CSV input use {{'path':'data/file.csv','row':2,'column':3}} where row and column are 1-based and include the header row. For Excel input use {{'path':'data/file.xlsx','sheet':'Sheet1','cell':'B2'}}. An operation must actually recompute the precise reported value using only the listed cells; otherwise set operation null and inputs []. Never supply a number or location not visible below. Do not claim that published summary values reproduce an original participant-level analysis. Return JSON only.
 
 PAPER FOLDER: {folder.name}
 PAPER:\n{pdf_text}
@@ -332,6 +332,7 @@ def review_folder(folder: Path, output: Path, model: str, max_claims: int, provi
     output.mkdir(parents=True, exist_ok=True)
     (output / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     (output / "dossier.md").write_text(render_dossier(report), encoding="utf-8")
+    (output / "error.txt").unlink(missing_ok=True)
     return report
 
 
@@ -357,7 +358,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Reviewing {folder.name}...", flush=True)
         try:
             report = review_folder(folder, args.output / folder.name, model, args.max_claims, args.provider)
-            results.append({"paper_id": folder.name, "status": "completed", "claims": len(report["claims"])})
+            results.append({"paper_id": folder.name, "status": "completed", "claims": len(report["claims"]), "recalculated": sum(item["reproduction_status"] == "published_summary_recalculation" for item in report["claims"])})
         except Exception as exc:
             dest = args.output / folder.name
             dest.mkdir(parents=True, exist_ok=True)
@@ -371,7 +372,7 @@ def main(argv: list[str] | None = None) -> int:
     (args.output / "collection_summary.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
     summary_lines = ["# Collection run summary", "", "This file reports execution status only; cross-paper scientific synthesis requires further review.", ""]
     for item in results:
-        detail = f"{item['claims']} proposed claims" if item["status"] == "completed" else item["error"]
+        detail = f"{item['claims']} proposed claims, {item['recalculated']} summary calculations completed" if item["status"] == "completed" else item["error"]
         summary_lines.append(f"- {item['paper_id']}: {item['status']} — {detail}")
     (args.output / "collection_summary.md").write_text("\n".join(summary_lines) + "\n", encoding="utf-8")
     return 1 if any(item["status"] == "failed" for item in results) else 0
