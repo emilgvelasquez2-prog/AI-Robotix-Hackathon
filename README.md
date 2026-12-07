@@ -43,6 +43,18 @@ py -3.14 review_agent.py --provider gemini --input AI_Robotix_Hackathon_Papers -
 
 On macOS/Linux, replace `py -3.14` with `python`. The default provider is Gemini with model `gemini-3.5-flash-lite`; OpenAI uses `gpt-6.2-sol`. Optional flags: `--model` and `--max-claims` (default 4, maximum 10). Each paper gets `outputs/<folder>/dossier.md` and `report.json`; `outputs/collection_summary.md` and `.json` list success or failure. An API or extraction failure still produces an error dossier for that paper. The process returns a nonzero exit code if any paper fails.
 
+## Visual review workspace
+
+After generating at least one report, launch the local interface:
+
+```powershell
+py -3.14 -m streamlit run review_viewer.py
+```
+
+Open the local address shown by Streamlit (normally `http://localhost:8501`). Choose a paper in the sidebar, then choose a finding at the top of the page; use **Ir a la cita** to jump to its PDF page. The original page is displayed with colored highlights and note icons. On wide screens the evidence panel sits beside the PDF; on narrow screens it follows below. The panel shows the quoted text, reported and recomputed numbers when available, cell-level inputs, and the interpretation. Download **PDF comentado** to get a copy of the original paper with highlights and clickable annotations. The original file is never modified. The viewer checks the PDF hash against the review's inventory and refuses to mix a report with a changed paper.
+
+Colors: red means a possible arithmetic discrepancy, blue means a partial summary check, amber means the finding cannot yet be assessed. If the PDF text renderer cannot locate an exact quote, the interface labels a partial highlight or leaves a page note instead of silently marking unrelated text. The UI currently visualizes the agent's findings; it does not create new scientific checks or assert author corrections on its own. Stop the Streamlit server with Ctrl+C.
+
 ## What version 0.1 actually checks
 
 1. Inventory files and SHA-256 hashes; extract `paper.pdf` text page by page.
