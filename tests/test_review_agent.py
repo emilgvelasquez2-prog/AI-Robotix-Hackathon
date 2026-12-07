@@ -103,6 +103,12 @@ class ReviewAgentTests(unittest.TestCase):
         self.assertEqual(client.call_args.kwargs["api_key"], "test-only")
         self.assertEqual(client.return_value.models.generate_content.call_args.kwargs["model"], "gemini-3.5-flash-lite")
 
+    def test_one_run_key_overrides_environment(self):
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "environment-key"}), patch("google.genai.Client") as client:
+            client.return_value.models.generate_content.return_value.text = '{"claims": []}'
+            propose_claims(self.folder, {1: self.proposal()["quote"]}, "gemini-3.5-flash-lite", 1, "gemini", "one-run-key")
+        self.assertEqual(client.call_args.kwargs["api_key"], "one-run-key")
+
     def test_anthropic_provider_uses_json_response_without_network(self):
         response = SimpleNamespace(content=[SimpleNamespace(type="text", text='{"claims": []}')])
         with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-only"}), patch("anthropic.Anthropic") as client:

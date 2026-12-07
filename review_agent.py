@@ -274,12 +274,12 @@ DATA PREVIEWS:\n{data_text}
 """
 
 
-def propose_claims(folder: Path, pages: dict[int, str], model: str, max_claims: int, provider: str = "openai") -> list[dict[str, Any]]:
+def propose_claims(folder: Path, pages: dict[int, str], model: str, max_claims: int, provider: str = "openai", api_key: str | None = None) -> list[dict[str, Any]]:
     prompt = build_prompt(folder, pages, max_claims)
     if provider == "openai":
         from openai import OpenAI
 
-        client = OpenAI()
+        client = OpenAI(api_key=api_key) if api_key else OpenAI()
         response = client.responses.create(
             model=model,
             input=prompt,
@@ -290,7 +290,7 @@ def propose_claims(folder: Path, pages: dict[int, str], model: str, max_claims: 
         from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+        client = genai.Client(api_key=api_key or os.environ["GEMINI_API_KEY"])
         response = client.models.generate_content(
             model=model,
             contents=prompt,
@@ -300,7 +300,7 @@ def propose_claims(folder: Path, pages: dict[int, str], model: str, max_claims: 
     elif provider == "anthropic":
         from anthropic import Anthropic
 
-        client = Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
+        client = Anthropic(api_key=api_key or os.environ["ANTHROPIC_API_KEY"])
         response = client.messages.create(
             model=model,
             max_tokens=6000,
@@ -418,13 +418,13 @@ def render_dossier(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def review_folder(folder: Path, output: Path, model: str, max_claims: int, provider: str = "openai", plan_path: Path | None = None) -> dict[str, Any]:
+def review_folder(folder: Path, output: Path, model: str, max_claims: int, provider: str = "openai", plan_path: Path | None = None, api_key: str | None = None) -> dict[str, Any]:
     pdf = folder / "paper.pdf"
     if not pdf.is_file():
         raise ValueError(f"Missing paper.pdf in {folder}")
     pages = read_pdf(folder, pdf)
     if plan_path is None:
-        proposed = propose_claims(folder, pages, model, max_claims, provider)
+        proposed = propose_claims(folder, pages, model, max_claims, provider, api_key)
     else:
         plan = json.loads(plan_path.read_text(encoding="utf-8"))
         if not isinstance(plan, dict) or plan.get("paper_id") != folder.name or not isinstance(plan.get("claims"), list):

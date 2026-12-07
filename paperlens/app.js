@@ -272,7 +272,9 @@ function connectEvents() {
     $("run-review").disabled = true;
     setJobStatus("Iniciando revisión…", "running");
     try {
-      const response = await fetch(`/api/papers/${encodeURIComponent(paperId)}/reviews`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: $("provider-select").value, max_claims: Number($("claims-count").value) }) });
+      const apiKey = $("api-key-input").value.trim();
+      const response = await fetch(`/api/papers/${encodeURIComponent(paperId)}/reviews`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: $("provider-select").value, max_claims: Number($("claims-count").value), api_key: apiKey || null }) });
+      $("api-key-input").value = "";
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || `Error HTTP ${response.status}`);
       await pollJob(data.id, paperId);

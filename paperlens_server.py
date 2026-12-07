@@ -185,10 +185,10 @@ async def upload_paper(request) -> JSONResponse:
     return JSONResponse({"id": folder.name, "title": title}, status_code=201)
 
 
-async def _run_job(job_id: str, folder: Path, provider: str, model: str, max_claims: int, plan_path: Path | None) -> None:
+async def _run_job(job_id: str, folder: Path, provider: str, model: str, max_claims: int, plan_path: Path | None, api_key: str | None) -> None:
     JOBS[job_id]["status"] = "running"
     try:
-        await asyncio.to_thread(review_folder, folder, RESULTS / folder.name, model, max_claims, provider, plan_path)
+        await asyncio.to_thread(review_folder, folder, RESULTS / folder.name, model, max_claims, provider, plan_path, api_key)
         JOBS[job_id]["status"] = "completed"
     except Exception as exc:
         JOBS[job_id].update(status="failed", error=f"{type(exc).__name__}: {exc}")
@@ -208,6 +208,10 @@ async def start_review(request) -> JSONResponse:
         raise HTTPException(400, "El número de afirmaciones debe estar entre 1 y 30.")
     models = {"gemini": "gemini-3.5-flash-lite", "openai": "gpt-6.2-sol", "anthropic": "claude-opus-5-5", "local": "source-checked-local-plan"}
     model = str(body.get("model") or models[provider]).strip()[:100]
+    api_key = body.get("api_key")
+    if api_key is not None and (not isinstance(api_key, str) or len(api_key) > 512):
+        raise HTTPException(400, "Clave de API inválida.")
+    api_key = api_key.strip() if api_key else None
     plan_path = None
     if provider == "local":
         plan_path = ROOT / "audits" / f"{folder.name}.json"
@@ -215,13 +219,13 @@ async def start_review(request) -> JSONResponse:
             raise HTTPException(400, "Este paper no tiene un plan local; selecciona una API.")
     else:
         key_name = {"gemini": "GEMINI_API_KEY", "openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}[provider]
-        if not os.getenv(key_name):
-            raise HTTPException(400, f"Falta {key_name} en la terminal que inició PaperLens.")
+        if not api_key and not os.getenv(key_name):
+            raise HTTPException(400, f"Introduce una clave para esta revisión o define {key_name} en la terminal que inició PaperLens.")
     if any(job["paper_id"] == folder.name and job["status"] in {"queued", "running"} for job in JOBS.values()):
         raise HTTPException(409, "Ya hay una revisión en curso para este paper.")
     job_id = uuid.uuid4().hex
     JOBS[job_id] = {"id": job_id, "paper_id": folder.name, "status": "queued", "provider": provider}
-    asyncio.create_task(_run_job(job_id, folder, provider, model, max_claims, plan_path))
+    asyncio.create_task(_run_job(job_id, folder, provider, model, max_claims, plan_path, api_key))
     return JSONResponse(JOBS[job_id], status_code=202)
 
 
