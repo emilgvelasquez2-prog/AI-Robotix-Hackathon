@@ -1,0 +1,10 @@
+# Competition files are obtained by each participant from Kaggle.
+/AI_Robotix_Hackathon_Papers/
+/data/
+/outputs/
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
