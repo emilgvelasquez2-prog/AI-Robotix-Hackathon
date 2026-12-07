@@ -151,6 +151,8 @@ with right:
             st.caption("La cita coincide con el texto extraído del PDF. El resaltado visual puede ser parcial si el PDF codifica las palabras de otra forma.")
         else:
             st.error("La cita propuesta no pudo verificarse contra el PDF.")
+        if selected.get("source_provenance") == "paper_transcription":
+            st.info("Esta tabla CSV transcribe las cifras del paper. El cálculo comprueba coherencia interna; no reproduce el análisis con datos individuales.")
         if "computed_value" in selected:
             st.markdown("#### Comparación numérica")
             a, b = st.columns(2)

@@ -51,6 +51,14 @@ After generating at least one report, launch the local interface:
 py -3.14 -m streamlit run review_viewer.py
 ```
 
+The Meigs starter paper also has a checked local audit plan. To regenerate its four Figure 1 consistency checks without an API key or API cost:
+
+```powershell
+py -3.14 review_agent.py --input "AI_Robotix_Hackathon_Papers\01_Meigs_2008_Type_2_Diabetes" --output outputs --plan "audits\01_Meigs_2008_Type_2_Diabetes.json"
+```
+
+The CSV in this plan transcribes published summary numbers. Matching the paper therefore shows internal consistency, not independent replication of the Framingham participant-level analysis.
+
 Open the local address shown by Streamlit (normally `http://localhost:8501`). Choose a paper in the sidebar, then choose a finding at the top of the page; use **Ir a la cita** to jump to its PDF page. The original page is displayed with colored highlights and note icons. On wide screens the evidence panel sits beside the PDF; on narrow screens it follows below. The panel shows the quoted text, reported and recomputed numbers when available, cell-level inputs, and the interpretation. Download **PDF comentado** to get a copy of the original paper with highlights and clickable annotations. The original file is never modified. The viewer checks the PDF hash against the review's inventory and refuses to mix a report with a changed paper.
 
 Colors: red means a possible arithmetic discrepancy, blue means a partial summary check, amber means the finding cannot yet be assessed. If the PDF text renderer cannot locate an exact quote, the interface labels a partial highlight or leaves a page note instead of silently marking unrelated text. The UI currently visualizes the agent's findings; it does not create new scientific checks or assert author corrections on its own. Stop the Streamlit server with Ctrl+C.

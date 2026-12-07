@@ -1,4 +1,5 @@
 import csv
+import json
 import os
 import tempfile
 import unittest
@@ -67,6 +68,16 @@ class ReviewAgentTests(unittest.TestCase):
         self.assertIn("row 2", location)
         with self.assertRaises(ValueError):
             calculate("percent", [25, 0])
+        self.assertAlmostEqual(calculate("percent_of_sum", [25, 25, 75]), 25)
+        with self.assertRaises(ValueError):
+            calculate("percent_of_sum", [25, 0, 0])
+
+    def test_local_plan_runs_without_model_call(self):
+        plan_path = Path(self.temp.name) / "plan.json"
+        plan_path.write_text(json.dumps({"paper_id": "paper_a", "claims": [self.proposal()]}), encoding="utf-8")
+        with patch("review_agent.propose_claims", side_effect=AssertionError("API should not be called")), patch("review_agent.read_pdf", return_value={1: self.proposal()["quote"]}):
+            report = review_folder(self.folder, Path(self.temp.name) / "out", "source-checked-local-plan", 4, "local", plan_path)
+        self.assertEqual(report["claims"][0]["verdict"], "Partially supported")
 
     def test_report_artifacts_created_with_mock_planner(self):
         output = Path(self.temp.name) / "out"

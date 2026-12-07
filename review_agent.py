@@ -21,7 +21,7 @@ MAX_PDF_CHARS = 65_000
 MAX_DATA_CHARS = 28_000
 MAX_PREVIEW_ROWS = 14
 MAX_PREVIEW_SHEETS = 12
-ALLOWED_OPERATIONS = {"sum", "difference", "ratio", "percent", "mean", "product"}
+ALLOWED_OPERATIONS = {"sum", "difference", "ratio", "percent", "percent_of_sum", "mean", "product"}
 
 
 def sha256(path: Path) -> str:
@@ -181,6 +181,11 @@ def calculate(operation: str, numbers: list[float]) -> float:
         if numbers[1] == 0:
             raise ValueError("Division by zero")
         return numbers[0] / numbers[1] * (100 if operation == "percent" else 1)
+    if operation == "percent_of_sum" and len(numbers) >= 3:
+        denominator = sum(numbers[1:])
+        if denominator == 0:
+            raise ValueError("Division by zero")
+        return numbers[0] / denominator * 100
     if operation == "mean":
         return sum(numbers) / len(numbers)
     if operation == "product":
@@ -216,7 +221,7 @@ def prompt_context(folder: Path, pages: dict[int, str]) -> tuple[str, str]:
 
 def build_prompt(folder: Path, pages: dict[int, str], max_claims: int) -> str:
     pdf_text, data_text = prompt_context(folder, pages)
-    return f"""You are planning a reproducibility audit. Use ONLY the material below. Propose at most {max_claims} important quantitative claims. Return one JSON object with key 'claims' (array). Each claim has: 'claim' (short text), 'page' (1-based PDF page), 'quote' (an EXACT contiguous excerpt of at least 12 characters from that PDF page), 'reported_value' (number or null), 'operation' (one of sum, difference, ratio, percent, mean, product, or null), 'inputs' (array of numeric source cells), and 'tolerance' (nonnegative absolute numeric tolerance). The reported_value MUST occur as a numeral in the exact quote on the specified PDF page. Do not propose a total or percentage calculated from the paper's component numbers as though the authors explicitly reported it. For CSV input use {{'path':'data/file.csv','row':2,'column':3}} where row and column are 1-based and include the header row. For Excel input use {{'path':'data/file.xlsx','sheet':'Sheet1','cell':'B2'}}. An operation must actually recompute the precise reported value using only the listed cells; otherwise set operation null and inputs []. Never supply a number or location not visible below. Do not claim that published summary values reproduce an original participant-level analysis. Return JSON only.
+    return f"""You are planning a reproducibility audit. Use ONLY the material below. Propose at most {max_claims} important quantitative claims. Return one JSON object with key 'claims' (array). Each claim has: 'claim' (short text), 'page' (1-based PDF page), 'quote' (an EXACT contiguous excerpt of at least 12 characters from that PDF page), 'reported_value' (number or null), 'operation' (one of sum, difference, ratio, percent, percent_of_sum, mean, product, or null), 'inputs' (array of numeric source cells), and 'tolerance' (nonnegative absolute numeric tolerance). The reported_value MUST occur as a numeral in the exact quote on the specified PDF page. Do not propose a total or percentage calculated from the paper's component numbers as though the authors explicitly reported it. For CSV input use {{'path':'data/file.csv','row':2,'column':3}} where row and column are 1-based and include the header row. For Excel input use {{'path':'data/file.xlsx','sheet':'Sheet1','cell':'B2'}}. For percent_of_sum, the first input is the numerator and all remaining inputs are summed for the denominator. An operation must actually recompute the precise reported value using only the listed cells; otherwise set operation null and inputs []. Never supply a number or location not visible below. Do not claim that published summary values reproduce an original participant-level analysis. Return JSON only.
 
 PAPER FOLDER: {folder.name}
 PAPER:\n{pdf_text}
@@ -305,6 +310,9 @@ def evaluate(folder: Path, pages: dict[int, str], proposal: dict[str, Any], numb
         "verdict": "Partially supported" if abs(computed - reported) <= tolerance else "Not supported",
         "reason": "Published summary arithmetic agrees within tolerance; original analysis was not rerun." if abs(computed - reported) <= tolerance else "Published summary arithmetic differs beyond tolerance; inspect definitions and rounding before inferring a study-level error.",
     })
+    if proposal.get("source_provenance") == "paper_transcription":
+        result["source_provenance"] = "paper_transcription"
+        result["reason"] += " The CSV transcribes published numbers; this is an internal consistency check, not an independent replication."
     return result
 
 
@@ -321,12 +329,18 @@ def render_dossier(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def review_folder(folder: Path, output: Path, model: str, max_claims: int, provider: str = "openai") -> dict[str, Any]:
+def review_folder(folder: Path, output: Path, model: str, max_claims: int, provider: str = "openai", plan_path: Path | None = None) -> dict[str, Any]:
     pdf = folder / "paper.pdf"
     if not pdf.is_file():
         raise ValueError(f"Missing paper.pdf in {folder}")
     pages = read_pdf(folder, pdf)
-    proposed = propose_claims(folder, pages, model, max_claims, provider)
+    if plan_path is None:
+        proposed = propose_claims(folder, pages, model, max_claims, provider)
+    else:
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+        if not isinstance(plan, dict) or plan.get("paper_id") != folder.name or not isinstance(plan.get("claims"), list):
+            raise ValueError("Audit plan does not match the paper folder or lacks claims")
+        proposed = plan["claims"][:max_claims]
     claims = [evaluate(folder, pages, proposal, index) for index, proposal in enumerate(proposed, 1)]
     report = {"paper_id": folder.name, "provider": provider, "model": model, "pdf_pages": len(pages), "inventory": inventory(folder), "claims": claims}
     output.mkdir(parents=True, exist_ok=True)
@@ -343,21 +357,27 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--provider", choices=["gemini", "openai"], default="gemini")
     parser.add_argument("--model", help="Override the provider's default model")
     parser.add_argument("--max-claims", type=int, default=4)
+    parser.add_argument("--plan", type=Path, help="Use a source-checked local audit plan without an API call (one paper folder only)")
     args = parser.parse_args(argv)
     if not args.input.is_dir() or args.max_claims < 1 or args.max_claims > 10:
         parser.error("--input must be a folder and --max-claims must be 1 through 10")
     model = args.model or ("gemini-3.5-flash-lite" if args.provider == "gemini" else "gpt-6.2-sol")
     key_name = "GEMINI_API_KEY" if args.provider == "gemini" else "OPENAI_API_KEY"
-    if not os.getenv(key_name):
+    if args.plan is None and not os.getenv(key_name):
         parser.error(f"{key_name} is missing. Set it in your shell; never commit it.")
     folders = [args.input] if (args.input / "paper.pdf").is_file() else sorted(p for p in args.input.iterdir() if p.is_dir() and (p / "paper.pdf").is_file())
     if not folders:
         parser.error("No paper.pdf found in --input")
+    if args.plan is not None and (len(folders) != 1 or not args.plan.is_file()):
+        parser.error("--plan requires one paper folder and an existing JSON plan")
+    if args.plan is not None:
+        model = "source-checked-local-plan"
+        args.provider = "local"
     results = []
     for folder in folders:
         print(f"Reviewing {folder.name}...", flush=True)
         try:
-            report = review_folder(folder, args.output / folder.name, model, args.max_claims, args.provider)
+            report = review_folder(folder, args.output / folder.name, model, args.max_claims, args.provider, args.plan)
             results.append({"paper_id": folder.name, "status": "completed", "claims": len(report["claims"]), "recalculated": sum(item["reproduction_status"] == "published_summary_recalculation" for item in report["claims"])})
         except Exception as exc:
             dest = args.output / folder.name

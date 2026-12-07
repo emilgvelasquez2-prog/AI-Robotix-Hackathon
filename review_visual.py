@@ -69,6 +69,7 @@ def annotation_note(claim: dict[str, Any]) -> str:
 
 def mark_page(page: fitz.Page, claims: list[dict[str, Any]], page_number: int, selected_id: int | None = None) -> list[dict[str, Any]]:
     locations = []
+    note_positions: list[float] = []
     for claim in claims:
         if claim_page(claim, page.parent.page_count) != page_number:
             continue
@@ -80,9 +81,14 @@ def mark_page(page: fitz.Page, claims: list[dict[str, Any]], page_number: int, s
             annot.set_opacity(0.55 if claim.get("id") == selected_id else 0.32)
             annot.set_info(title=f"Finding {claim.get('id', '?')}", content=annotation_note(claim))
             annot.update()
-            anchor = fitz.Point(20, quads[0].rect.y0)
+            note_y = quads[0].rect.y0
         else:
-            anchor = fitz.Point(30, 28 + 22 * len(locations))
+            note_y = 28 + 22 * len(locations)
+        while any(abs(note_y - previous) < 20 for previous in note_positions):
+            note_y += 20
+        note_y = min(note_y, page.rect.height - 24)
+        note_positions.append(note_y)
+        anchor = fitz.Point(20, note_y)
         note = page.add_text_annot(anchor, annotation_note(claim))
         note.set_info(title=f"Finding {claim.get('id', '?')}", content=annotation_note(claim))
         note.set_colors(stroke=color)

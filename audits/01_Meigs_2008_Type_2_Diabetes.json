@@ -1,0 +1,64 @@
+{
+  "paper_id": "01_Meigs_2008_Type_2_Diabetes",
+  "claims": [
+    {
+      "claim": "Figure 1 includes 2,434 participants at risk",
+      "page": 6,
+      "quote": "among the 2434 participants at risk",
+      "reported_value": 2434,
+      "operation": "sum",
+      "inputs": [
+        {"path": "data/figure_1b_diabetes_incidence_counts.csv", "row": 2, "column": 3},
+        {"path": "data/figure_1b_diabetes_incidence_counts.csv", "row": 3, "column": 3},
+        {"path": "data/figure_1b_diabetes_incidence_counts.csv", "row": 4, "column": 3}
+      ],
+      "tolerance": 0,
+      "source_provenance": "paper_transcription"
+    },
+    {
+      "claim": "24.9% of participants had a low genotype score",
+      "page": 6,
+      "quote": "24.9% had a low \ngenotype score",
+      "reported_value": 24.9,
+      "operation": "percent_of_sum",
+      "inputs": [
+        {"path": "data/figure_1b_diabetes_incidence_counts.csv", "row": 2, "column": 3},
+        {"path": "data/figure_1b_diabetes_incidence_counts.csv", "row": 2, "column": 3},
+        {"path": "data/figure_1b_diabetes_incidence_counts.csv", "row": 3, "column": 3},
+        {"path": "data/figure_1b_diabetes_incidence_counts.csv", "row": 4, "column": 3}
+      ],
+      "tolerance": 0.05,
+      "source_provenance": "paper_transcription"
+    },
+    {
+      "claim": "64.2% of participants had a medium genotype score",
+      "page": 6,
+      "quote": "64.2% had a medium score",
+      "reported_value": 64.2,
+      "operation": "percent_of_sum",
+      "inputs": [
+        {"path": "data/figure_1b_diabetes_incidence_counts.csv", "row": 3, "column": 3},
+        {"path": "data/figure_1b_diabetes_incidence_counts.csv", "row": 2, "column": 3},
+        {"path": "data/figure_1b_diabetes_incidence_counts.csv", "row": 3, "column": 3},
+        {"path": "data/figure_1b_diabetes_incidence_counts.csv", "row": 4, "column": 3}
+      ],
+      "tolerance": 0.05,
+      "source_provenance": "paper_transcription"
+    },
+    {
+      "claim": "11.0% of participants had a high genotype score",
+      "page": 6,
+      "quote": "11.0% \nhad a high score",
+      "reported_value": 11.0,
+      "operation": "percent_of_sum",
+      "inputs": [
+        {"path": "data/figure_1b_diabetes_incidence_counts.csv", "row": 4, "column": 3},
+        {"path": "data/figure_1b_diabetes_incidence_counts.csv", "row": 2, "column": 3},
+        {"path": "data/figure_1b_diabetes_incidence_counts.csv", "row": 3, "column": 3},
+        {"path": "data/figure_1b_diabetes_incidence_counts.csv", "row": 4, "column": 3}
+      ],
+      "tolerance": 0.05,
+      "source_provenance": "paper_transcription"
+    }
+  ]
+}
