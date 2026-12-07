@@ -252,6 +252,16 @@ def propose_claims(folder: Path, pages: dict[int, str], model: str, max_claims: 
             config=types.GenerateContentConfig(response_mime_type="application/json"),
         )
         raw = (response.text or "").strip()
+    elif provider == "anthropic":
+        from anthropic import Anthropic
+
+        client = Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
+        response = client.messages.create(
+            model=model,
+            max_tokens=6000,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        raw = "\n".join(block.text for block in response.content if getattr(block, "type", None) == "text").strip()
     else:
         raise ValueError(f"Unknown provider: {provider}")
     if not raw:
@@ -354,15 +364,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Create source-checked first-pass review dossiers")
     parser.add_argument("--input", type=Path, required=True, help="Paper folder or parent collection folder")
     parser.add_argument("--output", type=Path, default=Path("outputs"))
-    parser.add_argument("--provider", choices=["gemini", "openai"], default="gemini")
+    parser.add_argument("--provider", choices=["gemini", "openai", "anthropic"], default="gemini")
     parser.add_argument("--model", help="Override the provider's default model")
     parser.add_argument("--max-claims", type=int, default=4)
     parser.add_argument("--plan", type=Path, help="Use a source-checked local audit plan without an API call (one paper folder only)")
     args = parser.parse_args(argv)
     if not args.input.is_dir() or args.max_claims < 1 or args.max_claims > 10:
         parser.error("--input must be a folder and --max-claims must be 1 through 10")
-    model = args.model or ("gemini-3.5-flash-lite" if args.provider == "gemini" else "gpt-6.2-sol")
-    key_name = "GEMINI_API_KEY" if args.provider == "gemini" else "OPENAI_API_KEY"
+    model = args.model or {"gemini": "gemini-3.5-flash-lite", "openai": "gpt-6.2-sol", "anthropic": "claude-opus-5-5"}[args.provider]
+    key_name = {"gemini": "GEMINI_API_KEY", "openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}[args.provider]
     if args.plan is None and not os.getenv(key_name):
         parser.error(f"{key_name} is missing. Set it in your shell; never commit it.")
     folders = [args.input] if (args.input / "paper.pdf").is_file() else sorted(p for p in args.input.iterdir() if p.is_dir() and (p / "paper.pdf").is_file())

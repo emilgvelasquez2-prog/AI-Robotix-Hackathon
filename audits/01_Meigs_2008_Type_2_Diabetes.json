@@ -2,7 +2,7 @@
   "paper_id": "01_Meigs_2008_Type_2_Diabetes",
   "claims": [
     {
-      "claim": "Figure 1 includes 2,434 participants at risk",
+      "claim": "Figura 1: 2.434 participantes en riesgo",
       "page": 6,
       "quote": "among the 2434 participants at risk",
       "reported_value": 2434,
@@ -16,7 +16,7 @@
       "source_provenance": "paper_transcription"
     },
     {
-      "claim": "24.9% of participants had a low genotype score",
+      "claim": "El 24,9 % tenía una puntuación genética baja",
       "page": 6,
       "quote": "24.9% had a low \ngenotype score",
       "reported_value": 24.9,
@@ -31,7 +31,7 @@
       "source_provenance": "paper_transcription"
     },
     {
-      "claim": "64.2% of participants had a medium genotype score",
+      "claim": "El 64,2 % tenía una puntuación genética media",
       "page": 6,
       "quote": "64.2% had a medium score",
       "reported_value": 64.2,
@@ -46,7 +46,7 @@
       "source_provenance": "paper_transcription"
     },
     {
-      "claim": "11.0% of participants had a high genotype score",
+      "claim": "El 11,0 % tenía una puntuación genética alta",
       "page": 6,
       "quote": "11.0% \nhad a high score",
       "reported_value": 11.0,

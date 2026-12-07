@@ -33,7 +33,7 @@ def section(title: str, body: str) -> None:
     st.write(body)
 
 
-st.set_page_config(page_title="Robotix Review", page_icon="🔬", layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="PaperLens · Visor clásico", page_icon="🔬", layout="wide", initial_sidebar_state="collapsed")
 st.markdown(
     """
     <style>
@@ -54,7 +54,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-st.title("Robotix Review")
+st.title("PaperLens · Visor clásico")
 st.markdown("<div class='muted'>Revisión visual con evidencia localizable y límites explícitos</div>", unsafe_allow_html=True)
 
 with st.sidebar:

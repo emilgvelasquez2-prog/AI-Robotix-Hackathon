@@ -93,7 +93,12 @@ def mark_page(page: fitz.Page, claims: list[dict[str, Any]], page_number: int, s
         note.set_info(title=f"Finding {claim.get('id', '?')}", content=annotation_note(claim))
         note.set_colors(stroke=color)
         note.update()
-        locations.append({"id": claim.get("id"), "quality": quality, "anchor": (anchor.x, anchor.y)})
+        locations.append({
+            "id": claim.get("id"),
+            "quality": quality,
+            "anchor": (anchor.x, anchor.y),
+            "rects": [[quad.rect.x0, quad.rect.y0, quad.rect.x1, quad.rect.y1] for quad in quads],
+        })
     return locations
 
 

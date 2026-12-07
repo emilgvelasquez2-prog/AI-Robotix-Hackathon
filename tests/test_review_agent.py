@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from pypdf import PdfWriter
@@ -101,6 +102,15 @@ class ReviewAgentTests(unittest.TestCase):
         self.assertEqual(claims, [])
         self.assertEqual(client.call_args.kwargs["api_key"], "test-only")
         self.assertEqual(client.return_value.models.generate_content.call_args.kwargs["model"], "gemini-3.5-flash-lite")
+
+    def test_anthropic_provider_uses_json_response_without_network(self):
+        response = SimpleNamespace(content=[SimpleNamespace(type="text", text='{"claims": []}')])
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-only"}), patch("anthropic.Anthropic") as client:
+            client.return_value.messages.create.return_value = response
+            claims = propose_claims(self.folder, {1: self.proposal()["quote"]}, "claude-opus-5-5", 2, "anthropic")
+        self.assertEqual(claims, [])
+        self.assertEqual(client.call_args.kwargs["api_key"], "test-only")
+        self.assertEqual(client.return_value.messages.create.call_args.kwargs["model"], "claude-opus-5-5")
 
 
 if __name__ == "__main__":
