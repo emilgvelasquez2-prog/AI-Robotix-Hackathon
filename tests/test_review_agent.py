@@ -1,0 +1,80 @@
+import csv
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from pypdf import PdfWriter
+
+from review_agent import calculate, evaluate, read_numeric_cell, review_folder, safe_file
+
+
+class ReviewAgentTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.folder = Path(self.temp.name) / "paper_a"
+        (self.folder / "data").mkdir(parents=True)
+        with (self.folder / "data" / "counts.csv").open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.writer(stream)
+            writer.writerows([["cases", "total"], ["25", "100"]])
+        writer = PdfWriter()
+        writer.add_blank_page(width=300, height=300)
+        with (self.folder / "paper.pdf").open("wb") as stream:
+            writer.write(stream)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def proposal(self):
+        return {
+            "claim": "Incidence was 25 percent",
+            "page": 1,
+            "quote": "The incidence was 25 percent among participants.",
+            "reported_value": 25,
+            "operation": "percent",
+            "inputs": [
+                {"path": "data/counts.csv", "row": 2, "column": 1},
+                {"path": "data/counts.csv", "row": 2, "column": 2},
+            ],
+            "tolerance": 0.1,
+        }
+
+    def test_recalculates_verified_summary_without_claiming_full_reproduction(self):
+        finding = evaluate(self.folder, {1: self.proposal()["quote"]}, self.proposal(), 1)
+        self.assertEqual(finding["computed_value"], 25)
+        self.assertEqual(finding["verdict"], "Partially supported")
+        self.assertEqual(finding["reproduction_status"], "published_summary_recalculation")
+
+    def test_rejects_fake_pdf_quote(self):
+        finding = evaluate(self.folder, {1: "Different text"}, self.proposal(), 1)
+        self.assertFalse(finding["citation_verified"])
+        self.assertEqual(finding["verdict"], "Cannot be assessed")
+
+    def test_rejects_reported_number_absent_from_quote(self):
+        proposal = self.proposal()
+        proposal["reported_value"] = 30
+        finding = evaluate(self.folder, {1: proposal["quote"]}, proposal, 1)
+        self.assertEqual(finding["verdict"], "Cannot be assessed")
+
+    def test_rejects_path_escape(self):
+        with self.assertRaises(ValueError):
+            safe_file(self.folder, "../outside.csv")
+
+    def test_reads_csv_cell_and_division_guard(self):
+        value, location = read_numeric_cell(self.folder, {"path": "data/counts.csv", "row": 2, "column": 1})
+        self.assertEqual(value, 25)
+        self.assertIn("row 2", location)
+        with self.assertRaises(ValueError):
+            calculate("percent", [25, 0])
+
+    def test_report_artifacts_created_with_mock_planner(self):
+        output = Path(self.temp.name) / "out"
+        with patch("review_agent.propose_claims", return_value=[self.proposal()]), patch("review_agent.read_pdf", return_value={1: self.proposal()["quote"]}):
+            report = review_folder(self.folder, output, "mock-model", 1)
+        self.assertEqual(len(report["claims"]), 1)
+        self.assertTrue((output / "dossier.md").is_file())
+        self.assertTrue((output / "report.json").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()
