@@ -1,6 +1,6 @@
 # AI Robotix Hackathon: reproducibility reviewer
 
-**Version 0.2** produces a first-pass, source-checked dossier for each scientific paper folder. Gemini 2.5 Flash (default) or GPT-6.2 Sol proposes quantitative claims and calculations; Python verifies the proposed PDF quote and spreadsheet cells, executes a small whitelist of arithmetic operations, and records the limits of each check. A match with numbers transcribed from a publication is labeled **Partially supported**, never a full reproduction of the underlying study.
+**Version 0.2** produces a first-pass, source-checked dossier for each scientific paper folder. Gemini 3.5 Flash-Lite (default) or GPT-6.2 Sol proposes quantitative claims and calculations; Python verifies the proposed PDF quote and spreadsheet cells, executes a small whitelist of arithmetic operations, and records the limits of each check. A match with numbers transcribed from a publication is labeled **Partially supported**, never a full reproduction of the underlying study.
 
 ## Install
 
@@ -41,7 +41,7 @@ Then run the full collection:
 py -3.14 review_agent.py --provider gemini --input AI_Robotix_Hackathon_Papers --output outputs
 ```
 
-On macOS/Linux, replace `py -3.14` with `python`. The default provider is Gemini with model `gemini-2.5-flash`; OpenAI uses `gpt-6.2-sol`. Optional flags: `--model` and `--max-claims` (default 4, maximum 10). Each paper gets `outputs/<folder>/dossier.md` and `report.json`; `outputs/collection_summary.md` and `.json` list success or failure. An API or extraction failure still produces an error dossier for that paper. The process returns a nonzero exit code if any paper fails.
+On macOS/Linux, replace `py -3.14` with `python`. The default provider is Gemini with model `gemini-3.5-flash-lite`; OpenAI uses `gpt-6.2-sol`. Optional flags: `--model` and `--max-claims` (default 4, maximum 10). Each paper gets `outputs/<folder>/dossier.md` and `report.json`; `outputs/collection_summary.md` and `.json` list success or failure. An API or extraction failure still produces an error dossier for that paper. The process returns a nonzero exit code if any paper fails.
 
 ## What version 0.1 actually checks
 
@@ -69,4 +69,4 @@ The tests use a mock claim planner and check arithmetic, source validation, path
 
 ## Model and cost disclosure
 
-Default model: Google `gemini-2.5-flash`, accessed through the official Google Gen AI Python SDK. Google lists free input and output tokens for this model on its free tier, subject to rate and availability limits. Optional model: OpenAI `gpt-6.2-sol`, accessed through the official OpenAI Python SDK. Python package versions are resolved during installation; record `python -m pip freeze` with a judged run. At OpenAI's published standard rate of US$2 per million input tokens and US$10 per million output tokens, a hypothetical 100,000-input/10,000-output-token paper costs approximately US$0.30. Real use depends on PDF length, retries, and model output; this version has not yet been measured with a live key.
+Default model: Google `gemini-3.5-flash-lite`, accessed through the official Google Gen AI Python SDK. Google lists free input and output tokens for this model on its free tier, subject to rate and availability limits. Optional model: OpenAI `gpt-6.2-sol`, accessed through the official OpenAI Python SDK. Python package versions are resolved during installation; record `python -m pip freeze` with a judged run. At OpenAI's published standard rate of US$2 per million input tokens and US$10 per million output tokens, a hypothetical 100,000-input/10,000-output-token paper costs approximately US$0.30. Real use depends on PDF length, retries, and model output; this version has not yet been measured with a live key.

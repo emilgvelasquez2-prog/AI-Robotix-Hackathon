@@ -79,10 +79,10 @@ class ReviewAgentTests(unittest.TestCase):
     def test_gemini_provider_uses_json_response_without_network(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "test-only"}), patch("google.genai.Client") as client:
             client.return_value.models.generate_content.return_value.text = '{"claims": []}'
-            claims = propose_claims(self.folder, {1: self.proposal()["quote"]}, "gemini-2.5-flash", 2, "gemini")
+            claims = propose_claims(self.folder, {1: self.proposal()["quote"]}, "gemini-3.5-flash-lite", 2, "gemini")
         self.assertEqual(claims, [])
         self.assertEqual(client.call_args.kwargs["api_key"], "test-only")
-        self.assertEqual(client.return_value.models.generate_content.call_args.kwargs["model"], "gemini-2.5-flash")
+        self.assertEqual(client.return_value.models.generate_content.call_args.kwargs["model"], "gemini-3.5-flash-lite")
 
 
 if __name__ == "__main__":

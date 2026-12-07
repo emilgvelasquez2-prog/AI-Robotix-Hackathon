@@ -345,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not args.input.is_dir() or args.max_claims < 1 or args.max_claims > 10:
         parser.error("--input must be a folder and --max-claims must be 1 through 10")
-    model = args.model or ("gemini-2.5-flash" if args.provider == "gemini" else "gpt-6.2-sol")
+    model = args.model or ("gemini-3.5-flash-lite" if args.provider == "gemini" else "gpt-6.2-sol")
     key_name = "GEMINI_API_KEY" if args.provider == "gemini" else "OPENAI_API_KEY"
     if not os.getenv(key_name):
         parser.error(f"{key_name} is missing. Set it in your shell; never commit it.")
