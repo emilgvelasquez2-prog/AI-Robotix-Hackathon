@@ -6,7 +6,7 @@ For any paper folder with `paper.pdf` and optional data, code, and supplements, 
 
 ## Pipeline
 
-1. **Inventory and provenance.** Record every file, SHA-256 hash, type, and available method/data/code. All evidence paths are relative to the supplied paper folder. Do not perform unrestricted web retrieval during judging.
+1. **Inventory and provenance.** Record every supplied file, SHA-256 hash, type, and available method/data/code. Also resolve public datasets, records, or author code explicitly cited by the paper when needed to redo an analysis. Save the paper citation, retrieval URL, date, license, and hash for each acquired file. Do not perform unrestricted web retrieval during judging.
 2. **Location-aware extraction.** Read PDF text with page numbers and table/figure references; parse CSV, Excel, R data, and supplied code. Preserve cell coordinates and code line numbers. Treat supplementary material and corrections as separate sources. Flag scanned pages for OCR rather than silently dropping them.
 3. **Claim planning.** Use an LLM to propose the main quantitative and methodological claims as structured JSON, with a paper location and a proposed computation. Validate every proposed quote, number, and citation against extracted source spans. Reject claims with unresolvable locations. Prefer high-impact claims with computable outcomes.
 4. **Deterministic execution.** Route each claim to an analysis adapter: counts/proportions, contingency tables, confidence intervals, diagnostic performance, regression/model metrics, survival analysis, gene alteration summaries, or supplied code. Run calculations in an isolated process with captured package versions, random seeds, parameters, logs, and input hashes. Adapters must declare which required inputs are absent.
@@ -33,6 +33,6 @@ These are candidate checks, not completed findings. The agent must inspect the a
 4. Test on unfamiliar paper folders to avoid hard-coding the five examples; benchmark runtime and API cost per paper.
 5. Record model/provider versions, dependencies, setup, sample outputs, failure case, and demo video for the Kaggle Writeup.
 
-## Rule ambiguity
+## Evidence boundary
 
-The supplied rule texts disagree: one allows only the supplied collection as judging evidence; another permits public datasets or code cited by the paper. Default to the stricter local-only mode until the official competition page or a sponsor clarification resolves this. Corrections and outside assessments are not used as evidence unless the final rules explicitly allow them; a correction bundled in the supplied paper folder is separately labeled, never silently merged with the original.
+The working interpretation includes the supplied paper folder plus public datasets, records, and author code explicitly cited by that paper when needed for reproduction. The agent must prove the citation-to-source link before using an external file. If access is restricted or a cited file cannot be obtained, it records the missing input and marks the affected analysis as unassessable. It must not retrieve peer reviews, replication studies, commentaries, corrections, or published re-analyses as evidence. A correction already bundled with the starter collection is inventoried separately and never silently merged with the original paper. Because one supplied rule text says judging evidence is limited to the collection, this interpretation should be checked against the current official rules or a sponsor clarification before submission.
