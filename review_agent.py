@@ -224,16 +224,33 @@ DATA PREVIEWS:\n{data_text}
 """
 
 
-def propose_claims(folder: Path, pages: dict[int, str], model: str, max_claims: int) -> list[dict[str, Any]]:
-    from openai import OpenAI
+def propose_claims(folder: Path, pages: dict[int, str], model: str, max_claims: int, provider: str = "openai") -> list[dict[str, Any]]:
+    prompt = build_prompt(folder, pages, max_claims)
+    if provider == "openai":
+        from openai import OpenAI
 
-    client = OpenAI()
-    response = client.responses.create(
-        model=model,
-        input=build_prompt(folder, pages, max_claims),
-        text={"format": {"type": "json_object"}},
-    )
-    raw = response.output_text.strip()
+        client = OpenAI()
+        response = client.responses.create(
+            model=model,
+            input=prompt,
+            text={"format": {"type": "json_object"}},
+        )
+        raw = response.output_text.strip()
+    elif provider == "gemini":
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+        response = client.models.generate_content(
+            model=model,
+            contents=prompt,
+            config=types.GenerateContentConfig(response_mime_type="application/json"),
+        )
+        raw = (response.text or "").strip()
+    else:
+        raise ValueError(f"Unknown provider: {provider}")
+    if not raw:
+        raise ValueError("Model returned no text")
     if raw.startswith("```"):
         raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE)
     parsed = json.loads(raw)
@@ -304,14 +321,14 @@ def render_dossier(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def review_folder(folder: Path, output: Path, model: str, max_claims: int) -> dict[str, Any]:
+def review_folder(folder: Path, output: Path, model: str, max_claims: int, provider: str = "openai") -> dict[str, Any]:
     pdf = folder / "paper.pdf"
     if not pdf.is_file():
         raise ValueError(f"Missing paper.pdf in {folder}")
     pages = read_pdf(folder, pdf)
-    proposed = propose_claims(folder, pages, model, max_claims)
+    proposed = propose_claims(folder, pages, model, max_claims, provider)
     claims = [evaluate(folder, pages, proposal, index) for index, proposal in enumerate(proposed, 1)]
-    report = {"paper_id": folder.name, "model": model, "pdf_pages": len(pages), "inventory": inventory(folder), "claims": claims}
+    report = {"paper_id": folder.name, "provider": provider, "model": model, "pdf_pages": len(pages), "inventory": inventory(folder), "claims": claims}
     output.mkdir(parents=True, exist_ok=True)
     (output / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     (output / "dossier.md").write_text(render_dossier(report), encoding="utf-8")
@@ -322,13 +339,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Create source-checked first-pass review dossiers")
     parser.add_argument("--input", type=Path, required=True, help="Paper folder or parent collection folder")
     parser.add_argument("--output", type=Path, default=Path("outputs"))
-    parser.add_argument("--model", default="gpt-6.2-sol")
+    parser.add_argument("--provider", choices=["gemini", "openai"], default="gemini")
+    parser.add_argument("--model", help="Override the provider's default model")
     parser.add_argument("--max-claims", type=int, default=4)
     args = parser.parse_args(argv)
     if not args.input.is_dir() or args.max_claims < 1 or args.max_claims > 10:
         parser.error("--input must be a folder and --max-claims must be 1 through 10")
-    if not os.getenv("OPENAI_API_KEY"):
-        parser.error("OPENAI_API_KEY is missing. Set it in your shell; never commit it.")
+    model = args.model or ("gemini-2.5-flash" if args.provider == "gemini" else "gpt-6.2-sol")
+    key_name = "GEMINI_API_KEY" if args.provider == "gemini" else "OPENAI_API_KEY"
+    if not os.getenv(key_name):
+        parser.error(f"{key_name} is missing. Set it in your shell; never commit it.")
     folders = [args.input] if (args.input / "paper.pdf").is_file() else sorted(p for p in args.input.iterdir() if p.is_dir() and (p / "paper.pdf").is_file())
     if not folders:
         parser.error("No paper.pdf found in --input")
@@ -336,13 +356,13 @@ def main(argv: list[str] | None = None) -> int:
     for folder in folders:
         print(f"Reviewing {folder.name}...", flush=True)
         try:
-            report = review_folder(folder, args.output / folder.name, args.model, args.max_claims)
+            report = review_folder(folder, args.output / folder.name, model, args.max_claims, args.provider)
             results.append({"paper_id": folder.name, "status": "completed", "claims": len(report["claims"])})
         except Exception as exc:
             dest = args.output / folder.name
             dest.mkdir(parents=True, exist_ok=True)
             (dest / "error.txt").write_text(f"{type(exc).__name__}: {exc}\n", encoding="utf-8")
-            fallback = {"paper_id": folder.name, "model": args.model, "inventory": inventory(folder), "claims": [], "error": f"{type(exc).__name__}: {exc}"}
+            fallback = {"paper_id": folder.name, "provider": args.provider, "model": model, "inventory": inventory(folder), "claims": [], "error": f"{type(exc).__name__}: {exc}"}
             (dest / "report.json").write_text(json.dumps(fallback, indent=2, ensure_ascii=False), encoding="utf-8")
             (dest / "dossier.md").write_text(render_dossier(fallback) + f"\n## Execution error\n\n{fallback['error']}\n", encoding="utf-8")
             results.append({"paper_id": folder.name, "status": "failed", "error": f"{type(exc).__name__}: {exc}"})

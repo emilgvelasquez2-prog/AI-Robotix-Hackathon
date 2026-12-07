@@ -1,6 +1,6 @@
 # AI Robotix Hackathon: reproducibility reviewer
 
-**Version 0.1** produces a first-pass, source-checked dossier for each scientific paper folder. GPT-6.2 Sol proposes quantitative claims and calculations; Python verifies the proposed PDF quote and spreadsheet cells, executes a small whitelist of arithmetic operations, and records the limits of each check. A match with numbers transcribed from a publication is labeled **Partially supported**, never a full reproduction of the underlying study.
+**Version 0.2** produces a first-pass, source-checked dossier for each scientific paper folder. Gemini 2.5 Flash (default) or GPT-6.2 Sol proposes quantitative claims and calculations; Python verifies the proposed PDF quote and spreadsheet cells, executes a small whitelist of arithmetic operations, and records the limits of each check. A match with numbers transcribed from a publication is labeled **Partially supported**, never a full reproduction of the underlying study.
 
 ## Install
 
@@ -15,29 +15,33 @@ Activate `.venv` first if your system requires it. On Windows, `py -3.14 -m pip 
 
 Download the five-paper ZIP through the competition and extract `AI_Robotix_Hackathon_Papers/` beside this README. Competition data are ignored by Git and are not in this repository.
 
-Create an OpenAI API key in your own API account. Set it as an environment variable **in your terminal session**; do not paste it into code, `.env.example`, GitHub, or a Kaggle Writeup:
+For the default Gemini provider, create a key in [Google AI Studio](https://aistudio.google.com/api-keys) in a project that has access to the free tier. Set it as an environment variable **in your terminal session**; do not paste it into code, `.env.example`, GitHub, or a Kaggle Writeup:
 
 ```powershell
-$env:OPENAI_API_KEY = "your-key-here"
+$secret = Read-Host "Gemini API key" -AsSecureString
+$env:GEMINI_API_KEY = [System.Net.NetworkCredential]::new("", $secret).Password
+Remove-Variable secret
 ```
 
-For macOS/Linux, use `export OPENAI_API_KEY="your-key-here"`. OpenAI API billing is separate from a ChatGPT subscription. The person running the program pays for calls made with their key.
+For macOS/Linux, use `export GEMINI_API_KEY="your-key-here"`. Free-tier availability and limits depend on the project and region. Google's free tier may use submitted content to improve its products; check whether that is acceptable for the material you submit. The program sends bounded PDF text and data previews, not entire files.
+
+To use OpenAI instead, set `OPENAI_API_KEY` in the same manner and add `--provider openai` to the run command. OpenAI API billing is separate from a ChatGPT subscription.
 
 ## Run
 
 Start with one paper to check setup and cost:
 
 ```powershell
-py -3.14 review_agent.py --input "AI_Robotix_Hackathon_Papers/01_Meigs_2008_Type_2_Diabetes" --output outputs
+py -3.14 review_agent.py --provider gemini --input "AI_Robotix_Hackathon_Papers/01_Meigs_2008_Type_2_Diabetes" --output outputs
 ```
 
 Then run the full collection:
 
 ```powershell
-py -3.14 review_agent.py --input AI_Robotix_Hackathon_Papers --output outputs
+py -3.14 review_agent.py --provider gemini --input AI_Robotix_Hackathon_Papers --output outputs
 ```
 
-On macOS/Linux, replace `py -3.14` with `python`. Optional flags: `--model` (default `gpt-6.2-sol`) and `--max-claims` (default 4, maximum 10). Each paper gets `outputs/<folder>/dossier.md` and `report.json`; `outputs/collection_summary.md` and `.json` list success or failure. An API or extraction failure still produces an error dossier for that paper. The process returns a nonzero exit code if any paper fails.
+On macOS/Linux, replace `py -3.14` with `python`. The default provider is Gemini with model `gemini-2.5-flash`; OpenAI uses `gpt-6.2-sol`. Optional flags: `--model` and `--max-claims` (default 4, maximum 10). Each paper gets `outputs/<folder>/dossier.md` and `report.json`; `outputs/collection_summary.md` and `.json` list success or failure. An API or extraction failure still produces an error dossier for that paper. The process returns a nonzero exit code if any paper fails.
 
 ## What version 0.1 actually checks
 
@@ -65,4 +69,4 @@ The tests use a mock claim planner and check arithmetic, source validation, path
 
 ## Model and cost disclosure
 
-Default model: OpenAI `gpt-6.2-sol`, accessed through the official OpenAI Python SDK. Python package versions are resolved during installation; record `python -m pip freeze` with a judged run. At the published standard rate of US$2 per million input tokens and US$10 per million output tokens, a hypothetical 100,000-input/10,000-output-token paper costs approximately US$0.30. Real use depends on PDF length, retries, and model output; this version has not yet been measured with a live key.
+Default model: Google `gemini-2.5-flash`, accessed through the official Google Gen AI Python SDK. Google lists free input and output tokens for this model on its free tier, subject to rate and availability limits. Optional model: OpenAI `gpt-6.2-sol`, accessed through the official OpenAI Python SDK. Python package versions are resolved during installation; record `python -m pip freeze` with a judged run. At OpenAI's published standard rate of US$2 per million input tokens and US$10 per million output tokens, a hypothetical 100,000-input/10,000-output-token paper costs approximately US$0.30. Real use depends on PDF length, retries, and model output; this version has not yet been measured with a live key.

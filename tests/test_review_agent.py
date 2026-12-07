@@ -1,4 +1,5 @@
 import csv
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,7 +7,7 @@ from unittest.mock import patch
 
 from pypdf import PdfWriter
 
-from review_agent import calculate, evaluate, read_numeric_cell, review_folder, safe_file
+from review_agent import calculate, evaluate, propose_claims, read_numeric_cell, review_folder, safe_file
 
 
 class ReviewAgentTests(unittest.TestCase):
@@ -74,6 +75,14 @@ class ReviewAgentTests(unittest.TestCase):
         self.assertEqual(len(report["claims"]), 1)
         self.assertTrue((output / "dossier.md").is_file())
         self.assertTrue((output / "report.json").is_file())
+
+    def test_gemini_provider_uses_json_response_without_network(self):
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-only"}), patch("google.genai.Client") as client:
+            client.return_value.models.generate_content.return_value.text = '{"claims": []}'
+            claims = propose_claims(self.folder, {1: self.proposal()["quote"]}, "gemini-2.5-flash", 2, "gemini")
+        self.assertEqual(claims, [])
+        self.assertEqual(client.call_args.kwargs["api_key"], "test-only")
+        self.assertEqual(client.return_value.models.generate_content.call_args.kwargs["model"], "gemini-2.5-flash")
 
 
 if __name__ == "__main__":
