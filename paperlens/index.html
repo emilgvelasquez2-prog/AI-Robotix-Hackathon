@@ -20,59 +20,45 @@
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 44 44" fill="none"><rect x="5" y="5" width="34" height="34" rx="11" stroke="currentColor" stroke-width="2"/><path d="M14 13h12a5 5 0 0 1 0 10H14V13Zm0 0v18m0-8h12" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="29" cy="29" r="5" fill="#e8be79" stroke="#17373b" stroke-width="2"/></svg>
         </span>
-        <span class="brand-word">Paper<span>Lens</span><small>RESEARCH REVIEW</small></span>
+        <span class="brand-word">Paper<span>Lens</span></span>
       </a>
 
-      <div class="sidebar-section-label">WORKSPACE</div>
-      <div class="nav-current"><span class="nav-current-icon">◉</span> Revisión de papers <span class="nav-current-arrow">↗</span></div>
-      <div class="sidebar-rule"></div>
-      <div class="sidebar-heading"><span>COLECCIÓN</span><span id="paper-count">—</span></div>
+      <div class="sidebar-heading"><span>MIS DOCUMENTOS</span><span id="paper-count">0</span></div>
       <nav class="paper-nav" id="paper-nav" aria-label="Papers disponibles">
         <div class="sidebar-skeleton"></div><div class="sidebar-skeleton short"></div>
       </nav>
-      <div class="sidebar-bottom">
-        <div class="privacy-card"><span class="privacy-icon">✦</span><div><strong>Revisión local</strong><span>El visor lee tus archivos en este equipo.</span></div></div>
-        <span class="sidebar-footnote">PaperLens <span class="version">v0.4</span> · Hecho para investigar con rigor.</span>
-      </div>
     </aside>
 
     <main class="main-content" id="main-content">
       <header class="topbar">
         <button class="icon-button menu-button" id="menu-toggle" aria-label="Abrir menú" aria-expanded="false">☰</button>
-        <div class="breadcrumb"><span>PaperLens</span><span class="crumb-separator">/</span><strong>Revisión visual</strong></div>
-        <div class="topbar-actions"><span class="live-dot"></span><span>Sesión local</span><span class="topbar-divider"></span><span class="topbar-monogram">PL</span></div>
+        <div class="breadcrumb"><strong>PaperLens</strong></div>
+        <div class="topbar-actions"><span class="live-dot"></span><span>Local</span></div>
       </header>
 
       <div class="content-wrap">
-        <section class="hero enter" aria-labelledby="page-title">
-          <div class="hero-copy"><div class="eyebrow"><span class="eyebrow-line"></span> EVIDENCIA CIENTÍFICA, SIN CAJAS NEGRAS</div><h1 id="page-title">Ve más allá del <em>abstract.</em></h1><p>Cada hallazgo, su cita exacta, su cálculo y sus límites. Todo sobre el paper original.</p></div>
-          <div class="hero-art" aria-hidden="true"><div class="art-ring ring-outer"></div><div class="art-ring ring-inner"></div><div class="art-orbit"></div><div class="art-core"><svg viewBox="0 0 64 64" fill="none"><path d="M15 15h25a9 9 0 0 1 0 18H15V15Zm0 0v35m0-17h25" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="45" cy="45" r="10" fill="#edc88e" stroke="#17373b" stroke-width="3"/></svg></div><span class="art-spark spark-one">✧</span><span class="art-spark spark-two">✦</span></div>
-        </section>
-
         <section class="ingest-panel enter delay-one" aria-labelledby="ingest-title">
-          <div class="ingest-intro"><span class="section-kicker">NUEVA REVISIÓN</span><h2 id="ingest-title">Adjunta tu investigación</h2><p>Sube un PDF con sus tablas CSV o Excel, o un ZIP que contenga <code>paper.pdf</code> y los materiales. Los archivos quedan en este equipo.</p></div>
-          <form id="upload-form" class="ingest-form"><label class="drop-zone" id="drop-zone"><input id="paper-files" type="file" accept=".pdf,.zip,.csv,.xlsx,.xls,.txt,.md,.r,.py,.rda" multiple required><span class="drop-icon">↥</span><strong id="drop-title">Elige archivos o arrástralos aquí</strong><small id="drop-description">PDF + datos · o un ZIP · hasta 75 MB por archivo</small></label><button class="button button-primary" type="submit" id="upload-button">Adjuntar paper</button></form>
-          <div class="run-controls"><label for="provider-select">Motor de análisis</label><select id="provider-select"><option value="gemini">Gemini · económico</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic · análisis final</option><option value="local">Plan local · solo Meigs</option></select><label for="claims-count">Afirmaciones</label><input id="claims-count" type="number" min="1" max="30" value="12"><label for="api-key-input">Clave de API</label><input id="api-key-input" type="password" autocomplete="off" placeholder="Solo esta ejecución" aria-description="Opcional si ya configuraste la variable de entorno; la clave no se guarda"><button class="button button-run" id="run-review" type="button">▶ Analizar paper seleccionado</button></div>
-          <div class="job-status" id="job-status" role="status" aria-live="polite">Selecciona un paper y pulsa «Analizar» para generar una revisión.</div>
+          <div class="ingest-intro"><h1 id="ingest-title">Revisa un paper</h1><p>Selecciona un PDF o un ZIP con el paper y sus datos.</p></div>
+          <div class="ingest-form"><label class="drop-zone" id="drop-zone"><input id="paper-files" type="file" accept=".pdf,.zip,.csv,.xlsx,.xls,.txt,.md,.r,.py,.rda" multiple><span class="drop-icon">↥</span><strong id="drop-title">Elegir PDF o arrastrar aquí</strong><small id="drop-description">Puedes seleccionar el PDF y sus datos juntos</small></label></div>
+          <div class="run-controls"><label for="provider-select">IA</label><select id="provider-select"><option value="gemini">Gemini</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option></select><label for="api-key-input">Clave de API</label><input id="api-key-input" type="password" autocomplete="off" placeholder="Solo esta revisión" aria-description="Opcional si configuraste la variable de entorno; la clave no se guarda"><button class="button button-run" id="run-review" type="button" disabled>Analizar</button></div>
+          <div class="job-feedback" id="job-feedback" role="status" aria-live="polite"><span id="job-status">Sube un documento para comenzar.</span><div class="progress-track" id="progress-track" role="progressbar" aria-label="Progreso del análisis" hidden><div class="progress-fill" id="progress-fill"></div></div><span class="progress-count" id="progress-count"></span></div>
         </section>
 
-        <section class="paper-heading enter delay-one"><div><div class="section-kicker">PAPER SELECCIONADO</div><h2 id="paper-title">Cargando colección…</h2><p id="paper-subtitle">Preparando el espacio de revisión.</p></div><div class="paper-heading-actions"><span class="review-state" id="review-state"><span class="state-dot"></span> Revisión disponible</span><a class="button button-outline" id="download-pdf" href="#" download aria-disabled="true"><span class="button-icon">⇩</span> PDF comentado</a></div></section>
+        <section class="paper-heading enter delay-one" id="paper-heading" hidden><div><h2 id="paper-title">Documento</h2><p id="paper-subtitle"></p></div><div class="paper-heading-actions"><span class="review-state" id="review-state"><span class="state-dot"></span> Pendiente</span><a class="button button-outline" id="download-pdf" href="#" download aria-disabled="true">PDF comentado</a><a class="button button-outline" id="download-json" href="#" download aria-disabled="true">Informe JSON</a></div></section>
 
-        <section class="stats-grid enter delay-two" aria-label="Resumen de revisión"><div class="stat-card"><span class="stat-icon stat-total">▦</span><span class="stat-label">Hallazgos</span><strong id="stat-total">—</strong><small>registrados en la revisión</small></div><div class="stat-card"><span class="stat-icon stat-verified">✓</span><span class="stat-label">Verificación parcial</span><strong id="stat-partial">—</strong><small>cálculos rastreables</small></div><div class="stat-card"><span class="stat-icon stat-discrepancy">≠</span><span class="stat-label">Discrepancias</span><strong id="stat-discrepancy">—</strong><small>requieren inspección</small></div><div class="stat-card"><span class="stat-icon stat-unassessed">?</span><span class="stat-label">Sin evaluar</span><strong id="stat-unassessed">—</strong><small>evidencia insuficiente</small></div></section>
+        <section class="stats-grid enter delay-two" id="stats-grid" aria-label="Resumen de revisión" hidden><div class="stat-card"><span class="stat-icon stat-total">▦</span><span class="stat-label">Hallazgos</span><strong id="stat-total">0</strong></div><div class="stat-card"><span class="stat-icon stat-verified">✓</span><span class="stat-label">Coinciden</span><strong id="stat-partial">0</strong></div><div class="stat-card"><span class="stat-icon stat-discrepancy">≠</span><span class="stat-label">Discrepancias</span><strong id="stat-discrepancy">0</strong></div><div class="stat-card"><span class="stat-icon stat-unassessed">?</span><span class="stat-label">Sin evaluar</span><strong id="stat-unassessed">0</strong></div></section>
 
-        <div class="workspace-grid enter delay-three" id="workspace">
+        <div class="workspace-grid enter delay-three" id="workspace" hidden>
           <section class="viewer-panel panel" aria-label="Visor del paper">
-            <div class="panel-top"><div><span class="panel-eyebrow">DOCUMENTO ORIGINAL</span><h3>Explorador de evidencia</h3></div><span class="pdf-badge"><span>◫</span> PDF</span></div>
+            <div class="panel-top"><div><h3>Documento</h3></div><span class="pdf-badge"><span>◫</span> PDF</span></div>
             <div class="viewer-toolbar"><div class="page-controls"><button class="toolbar-button" id="prev-page" aria-label="Página anterior" title="Página anterior">←</button><span class="page-label">Página <input id="page-input" type="number" min="1" value="1" aria-label="Página del PDF"> <span class="page-total">/ <span id="page-total">—</span></span></span><button class="toolbar-button" id="next-page" aria-label="Página siguiente" title="Página siguiente">→</button></div><div class="toolbar-right"><span class="annotation-count" id="annotation-count">— anotaciones</span><button class="toolbar-button focus-button" id="focus-toggle" aria-label="Ampliar visor" title="Ampliar visor">⤢</button></div></div>
             <div class="paper-stage" id="paper-stage"><div class="stage-grid" aria-hidden="true"></div><div class="paper-loading" id="paper-loading"><span class="loading-lens"></span><strong>Enfocando el paper…</strong><span>Localizando la evidencia.</span></div><div class="paper-image-wrap" id="paper-image-wrap"><img id="paper-image" alt="Página del paper original con anotaciones" draggable="false"><div class="pdf-overlays" id="pdf-overlays"></div></div></div>
-            <div class="viewer-foot"><span><span class="foot-indicator"></span> Resaltados vinculados a cada hallazgo</span><span>Haz clic en una cita para ver el análisis</span></div>
+            <div class="viewer-foot"><span><span class="foot-indicator"></span> Haz clic en un resaltado para ver el hallazgo</span></div>
           </section>
 
           <aside class="insights-panel panel" aria-label="Hallazgos y evidencia"><div class="panel-top insights-top"><div><span class="panel-eyebrow">ANÁLISIS</span><h3>Hallazgos <span class="finding-count" id="finding-count">0</span></h3></div><span class="insight-decoration" aria-hidden="true">✳</span></div><div class="finding-list" id="finding-list"></div><div class="insight-detail" id="insight-detail"><div class="detail-empty"><span class="detail-empty-icon">◎</span><h4>Selecciona un hallazgo</h4><p>Explora la cita, el cálculo y el alcance de la evidencia.</p></div></div></aside>
         </div>
 
-        <section class="method-strip enter delay-four"><div class="method-title"><span class="section-kicker">EL MÉTODO</span><strong>Revisar también es mostrar cómo.</strong></div><div class="method-step"><span>01</span><div><strong>Localiza</strong><small>Cita exacta en el PDF</small></div></div><div class="method-step"><span>02</span><div><strong>Recalcula</strong><small>Fuentes y operaciones visibles</small></div></div><div class="method-step"><span>03</span><div><strong>Delimita</strong><small>Qué se comprobó y qué falta</small></div></div></section>
-        <footer class="app-footer"><span>PaperLens · Revisión científica transparente</span><a id="download-json" href="#" download>Descargar datos de revisión ↗</a></footer>
       </div>
     </main>
   </div>

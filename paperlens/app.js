@@ -44,14 +44,19 @@ function closeMobileMenu() {
 }
 function renderPaperNav() {
   $("paper-count").textContent = state.papers.length;
+  if (!state.papers.length) {
+    $("paper-nav").innerHTML = `<p class="nav-empty">Tus documentos aparecerán aquí.</p>`;
+    return;
+  }
   $("paper-nav").innerHTML = state.papers.map((paper) => `
     <button class="paper-item ${state.paper?.id === paper.id ? "active" : ""}" data-paper="${escapeHtml(paper.id)}" aria-current="${state.paper?.id === paper.id ? "page" : "false"}">
-      <span class="paper-index">${escapeHtml(slugNumber(paper.id))}</span>
+      <span class="paper-index">◫</span>
       <span class="paper-item-content"><span class="paper-item-title">${escapeHtml(paper.title)}</span><span class="paper-item-subtitle">${paper.has_report ? "Revisión disponible" : "Pendiente de revisión"}</span></span>
     </button>`).join("");
 }
 function renderStats() {
   const claims = state.paper?.report?.claims || [];
+  $("stats-grid").hidden = !state.paper?.report;
   $("stat-total").textContent = claims.length;
   $("stat-partial").textContent = claims.filter((item) => item.verdict === "Partially supported" || item.verdict === "Supported").length;
   $("stat-discrepancy").textContent = claims.filter((item) => item.verdict === "Not supported").length;
@@ -197,6 +202,9 @@ async function selectPaper(id) {
     const paper = await getJSON(`/api/papers/${encodeURIComponent(id)}`);
     if (paperRequestId !== state.paperRequestId) return;
     state.paper = paper;
+    $("run-review").disabled = false;
+    $("paper-heading").hidden = false;
+    $("workspace").hidden = false;
     state.selectedId = state.paper.report?.claims[0]?.id ?? null;
     state.page = pageOf(state.paper.report?.claims[0]) || 1;
     renderPaperNav(); renderHeading(); renderStats(); renderFindings(); renderDetail();
@@ -216,69 +224,90 @@ async function refreshPapers(selectedId) {
 function setJobStatus(message, tone = "") {
   const element = $("job-status");
   element.textContent = message;
-  element.className = `job-status ${tone}`;
+  $("job-feedback").dataset.tone = tone;
+  $("progress-track").setAttribute("aria-valuetext", message);
+}
+function showProgress(stage, done = 0, total = 0) {
+  const track = $("progress-track");
+  const fill = $("progress-fill");
+  track.hidden = stage === "idle" || stage === "failed";
+  fill.className = `progress-fill ${stage === "checking" && total ? "determinate" : stage === "completed" ? "completed" : "indeterminate"}`;
+  fill.style.width = stage === "checking" && total ? `${Math.max(5, Math.round(done / total * 100))}%` : stage === "completed" ? "100%" : "";
+  if (stage === "checking" && total) track.setAttribute("aria-valuenow", String(Math.round(done / total * 100)));
+  else if (stage === "completed") track.setAttribute("aria-valuenow", "100");
+  else track.removeAttribute("aria-valuenow");
+  $("progress-count").textContent = stage === "checking" && total ? `${done} de ${total} afirmaciones` : "";
 }
 async function pollJob(id, paperId) {
   try {
     const job = await getJSON(`/api/jobs/${encodeURIComponent(id)}`);
     if (job.status === "completed") {
       $("run-review").disabled = false;
-      setJobStatus("Revisión terminada. Los hallazgos y las anotaciones ya están disponibles.");
+      setJobStatus("Revisión terminada.", "completed");
+      showProgress("completed");
       await refreshPapers(paperId);
     } else if (job.status === "failed") {
       $("run-review").disabled = false;
       setJobStatus(`La revisión falló: ${job.error}`, "failed");
+      showProgress("failed");
     } else {
-      setJobStatus("Revisando citas y ejecutando los cálculos disponibles… Esta etapa puede tardar varios minutos.", "running");
-      state.jobTimer = setTimeout(() => pollJob(id, paperId), 1800);
+      const steps = { queued: "Preparando revisión…", reading: "Leyendo el PDF y los datos…", planning: "La IA está identificando afirmaciones…", checking: "Comprobando citas y cálculos…", saving: "Guardando el informe…" };
+      setJobStatus(steps[job.stage] || "Analizando…", "running");
+      showProgress(job.stage, job.done, job.total);
+      state.jobTimer = setTimeout(() => pollJob(id, paperId), 1000);
     }
   } catch (error) {
     $("run-review").disabled = false;
     setJobStatus(error.message, "failed");
+    showProgress("failed");
+  }
+}
+async function uploadFiles(files) {
+  if (!files.length) return;
+  const form = new FormData();
+  files.forEach((file) => form.append("files", file));
+  $("paper-files").disabled = true;
+  $("run-review").disabled = true;
+  $("drop-title").textContent = files.map((file) => file.name).join(" · ");
+  setJobStatus("Cargando y validando el documento…", "running");
+  showProgress("uploading");
+  try {
+    const response = await fetch("/api/uploads", { method: "POST", body: form });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `Error HTTP ${response.status}`);
+    await refreshPapers(data.id);
+    setJobStatus("Documento listo. Introduce tu clave y pulsa Analizar.", "completed");
+    showProgress("idle");
+    $("paper-files").value = "";
+    $("drop-title").textContent = "Elegir PDF o arrastrar aquí";
+  } catch (error) {
+    setJobStatus(error.message, "failed");
+    showProgress("failed");
+    $("run-review").disabled = !state.paper;
+  } finally {
+    $("paper-files").disabled = false;
   }
 }
 function connectEvents() {
-  $("paper-files").addEventListener("change", (event) => {
-    const files = [...event.target.files];
-    $("drop-title").textContent = files.length ? files.map((file) => file.name).join(" · ") : "Elige archivos o arrástralos aquí";
-    $("drop-description").textContent = files.length ? `${files.length} archivo${files.length === 1 ? "" : "s"} seleccionado${files.length === 1 ? "" : "s"}` : "PDF + datos · o un ZIP · hasta 75 MB por archivo";
-  });
+  $("paper-files").addEventListener("change", (event) => uploadFiles([...event.target.files]));
   const drop = $("drop-zone");
   for (const name of ["dragenter", "dragover"]) drop.addEventListener(name, (event) => { event.preventDefault(); drop.classList.add("dragging"); });
   for (const name of ["dragleave", "drop"]) drop.addEventListener(name, (event) => { event.preventDefault(); drop.classList.remove("dragging"); });
-  drop.addEventListener("drop", (event) => { $("paper-files").files = event.dataTransfer.files; $("paper-files").dispatchEvent(new Event("change")); });
-  $("upload-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const files = [...$("paper-files").files];
-    if (!files.length) return;
-    const form = new FormData();
-    files.forEach((file) => form.append("files", file));
-    $("upload-button").disabled = true;
-    setJobStatus("Adjuntando archivos y comprobando el PDF…", "running");
-    try {
-      const response = await fetch("/api/uploads", { method: "POST", body: form });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || `Error HTTP ${response.status}`);
-      await refreshPapers(data.id);
-      setJobStatus("Paper adjuntado. Selecciona el motor y pulsa «Analizar paper seleccionado».");
-      $("upload-form").reset();
-      $("drop-title").textContent = "Elige archivos o arrástralos aquí";
-    } catch (error) { setJobStatus(error.message, "failed"); }
-    finally { $("upload-button").disabled = false; }
-  });
+  drop.addEventListener("drop", (event) => { if (!$("paper-files").disabled) uploadFiles([...event.dataTransfer.files]); });
   $("run-review").addEventListener("click", async () => {
     if (!state.paper) return setJobStatus("Selecciona un paper primero.", "failed");
     const paperId = state.paper.id;
     $("run-review").disabled = true;
     setJobStatus("Iniciando revisión…", "running");
+    showProgress("queued");
     try {
       const apiKey = $("api-key-input").value.trim();
-      const response = await fetch(`/api/papers/${encodeURIComponent(paperId)}/reviews`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: $("provider-select").value, max_claims: Number($("claims-count").value), api_key: apiKey || null }) });
-      $("api-key-input").value = "";
+      const response = await fetch(`/api/papers/${encodeURIComponent(paperId)}/reviews`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: $("provider-select").value, max_claims: 12, api_key: apiKey || null }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || `Error HTTP ${response.status}`);
+      $("api-key-input").value = "";
       await pollJob(data.id, paperId);
-    } catch (error) { $("run-review").disabled = false; setJobStatus(error.message, "failed"); }
+    } catch (error) { $("run-review").disabled = false; setJobStatus(error.message, "failed"); showProgress("failed"); }
   });
   $("paper-nav").addEventListener("click", (event) => {
     const button = event.target.closest("[data-paper]");
@@ -325,11 +354,10 @@ async function boot() {
     const data = await getJSON("/api/papers");
     state.papers = data.papers;
     renderPaperNav();
-    if (state.papers.length) await selectPaper(state.papers.find((paper) => paper.has_report)?.id || state.papers[0].id);
-    else { $("paper-title").textContent = "No hay papers en la colección"; $("paper-subtitle").textContent = "Extrae el ZIP del hackathon en la carpeta del proyecto."; $("paper-loading").classList.add("hidden"); }
+    if (state.papers.length) await selectPaper(state.papers[0].id);
+    else { setJobStatus("Sube un PDF para comenzar."); $("paper-loading").classList.add("hidden"); }
   } catch (error) {
-    $("paper-title").textContent = "No se pudo cargar la colección";
-    $("paper-subtitle").textContent = error.message;
+    setJobStatus(error.message, "failed");
     $("paper-loading").classList.add("hidden");
     toast(error.message);
   }

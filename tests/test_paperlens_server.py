@@ -15,16 +15,17 @@ class PaperLensServerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        self.collection = self.root / "papers"
+        self.uploads = self.root / "uploads"
         self.results = self.root / "results"
-        self.paper = self.collection / "paper_one"
+        self.paper = self.uploads / "upload_paper_one"
         self.paper.mkdir(parents=True)
+        (self.paper / paperlens_server.UPLOAD_MARKER).write_text("test\n", encoding="utf-8")
         (self.paper / "README.md").write_text("# A Test Paper\n", encoding="utf-8")
         with fitz.open() as doc:
             page = doc.new_page()
             page.insert_text((72, 72), "The paper reports 25 cases.")
             doc.save(self.paper / "paper.pdf")
-        report_dir = self.results / "paper_one"
+        report_dir = self.results / self.paper.name
         report_dir.mkdir(parents=True)
         self.report = {
             "inventory": [{"path": "paper.pdf", "sha256": hashlib.sha256((self.paper / "paper.pdf").read_bytes()).hexdigest()}],
@@ -35,7 +36,7 @@ class PaperLensServerTests(unittest.TestCase):
             }],
         }
         (report_dir / "report.json").write_text(json.dumps(self.report), encoding="utf-8")
-        self.collection_patch = patch.object(paperlens_server, "COLLECTION", self.collection)
+        self.collection_patch = patch.object(paperlens_server, "UPLOADS", self.uploads)
         self.results_patch = patch.object(paperlens_server, "RESULTS", self.results)
         self.collection_patch.start()
         self.results_patch.start()
@@ -51,30 +52,38 @@ class PaperLensServerTests(unittest.TestCase):
         listed = self.client.get("/api/papers").json()["papers"]
         self.assertEqual(listed[0]["title"], "A Test Paper")
         self.assertTrue(listed[0]["has_report"])
-        page = self.client.get("/api/papers/paper_one/pages/1").json()
+        page = self.client.get("/api/papers/upload_paper_one/pages/1").json()
         self.assertEqual(page["annotations"][0]["quality"], "full_quote")
         self.assertTrue(page["annotations"][0]["rects"])
-        image = self.client.get("/api/papers/paper_one/pages/1/image")
+        image = self.client.get("/api/papers/upload_paper_one/pages/1/image")
         self.assertEqual(image.status_code, 200)
         self.assertTrue(image.content.startswith(b"\x89PNG"))
-        export = self.client.get("/api/papers/paper_one/downloads/annotated.pdf")
+        export = self.client.get("/api/papers/upload_paper_one/downloads/annotated.pdf")
         with fitz.open(stream=export.content, filetype="pdf") as doc:
             self.assertEqual(len(list(doc[0].annots())), 2)
 
     def test_pending_paper_opens_without_claims(self):
-        (self.results / "paper_one" / "report.json").unlink()
-        paper = self.client.get("/api/papers/paper_one")
+        (self.results / self.paper.name / "report.json").unlink()
+        paper = self.client.get("/api/papers/upload_paper_one")
         self.assertEqual(paper.status_code, 200)
         self.assertIsNone(paper.json()["report"])
-        page = self.client.get("/api/papers/paper_one/pages/1")
+        page = self.client.get("/api/papers/upload_paper_one/pages/1")
         self.assertEqual(page.json()["annotations"], [])
-        self.assertEqual(self.client.get("/api/papers/paper_one/downloads/annotated.pdf").status_code, 404)
+        self.assertEqual(self.client.get("/api/papers/upload_paper_one/downloads/annotated.pdf").status_code, 404)
 
     def test_rejects_report_for_changed_pdf(self):
         (self.paper / "paper.pdf").write_bytes(b"changed")
-        response = self.client.get("/api/papers/paper_one")
+        response = self.client.get("/api/papers/upload_paper_one")
         self.assertEqual(response.status_code, 409)
         self.assertIn("differs", response.json()["error"])
+
+    def test_non_uploaded_sample_is_hidden(self):
+        sample = self.uploads / "example_sample"
+        sample.mkdir()
+        (sample / "paper.pdf").write_bytes((self.paper / "paper.pdf").read_bytes())
+        listed = self.client.get("/api/papers").json()["papers"]
+        self.assertEqual([item["id"] for item in listed], ["upload_paper_one"])
+        self.assertEqual(self.client.get("/api/papers/example_sample").status_code, 404)
 
 
 if __name__ == "__main__":

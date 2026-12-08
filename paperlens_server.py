@@ -25,22 +25,21 @@ from review_agent import review_folder
 
 
 ROOT = Path(__file__).resolve().parent
-COLLECTION = ROOT / "AI_Robotix_Hackathon_Papers"
 RESULTS = ROOT / "outputs"
 FRONTEND = ROOT / "paperlens"
 UPLOADS = ROOT / "uploads"
+UPLOAD_MARKER = ".paperlens-upload"
 JOBS: dict[str, dict] = {}
 UPLOAD_LIMIT = 75 * 1024 * 1024
 ZIP_UNPACK_LIMIT = 300 * 1024 * 1024
 
 
 def paper_folder(paper_id: str) -> Path:
-    """Only accept a paper name from the local collection; never trust a URL as a path."""
-    for source in (UPLOADS, COLLECTION):
-        if source.is_dir():
-            for folder in source.iterdir():
-                if folder.is_dir() and folder.name == paper_id and (folder / "paper.pdf").is_file():
-                    return folder
+    """Only serve papers uploaded through this app; never trust a URL as a path."""
+    if UPLOADS.is_dir():
+        for folder in UPLOADS.iterdir():
+            if folder.is_dir() and folder.name.startswith("upload_") and folder.name == paper_id and (folder / UPLOAD_MARKER).is_file() and (folder / "paper.pdf").is_file():
+                return folder
     raise HTTPException(404, "Paper no encontrado.")
 
 
@@ -67,15 +66,14 @@ def display_title(folder: Path) -> str:
 
 async def list_papers(request) -> JSONResponse:
     papers = []
-    for source in (UPLOADS, COLLECTION):
-        if source.is_dir():
-            for folder in sorted(source.iterdir()):
-                if folder.is_dir() and (folder / "paper.pdf").is_file():
-                    papers.append({
-                        "id": folder.name,
-                        "title": display_title(folder),
-                        "has_report": (RESULTS / folder.name / "report.json").is_file(),
-                    })
+    if UPLOADS.is_dir():
+        for folder in sorted(UPLOADS.iterdir(), key=lambda path: path.stat().st_mtime, reverse=True):
+            if folder.is_dir() and folder.name.startswith("upload_") and (folder / UPLOAD_MARKER).is_file() and (folder / "paper.pdf").is_file():
+                papers.append({
+                    "id": folder.name,
+                    "title": display_title(folder),
+                    "has_report": (RESULTS / folder.name / "report.json").is_file(),
+                })
     return JSONResponse({"papers": papers}, headers={"Cache-Control": "no-store"})
 
 
@@ -176,6 +174,7 @@ async def upload_paper(request) -> JSONResponse:
         if not title:
             title = str(files[0].filename).rsplit(".", 1)[0]
         (folder / "README.md").write_text(f"# {title.replace(chr(10), ' ').replace(chr(13), ' ')}\n", encoding="utf-8")
+        (folder / UPLOAD_MARKER).write_text("PaperLens upload\n", encoding="utf-8")
     except (ValueError, zipfile.BadZipFile) as exc:
         import shutil
         shutil.rmtree(folder)
@@ -187,9 +186,13 @@ async def upload_paper(request) -> JSONResponse:
 
 async def _run_job(job_id: str, folder: Path, provider: str, model: str, max_claims: int, plan_path: Path | None, api_key: str | None) -> None:
     JOBS[job_id]["status"] = "running"
+    JOBS[job_id]["stage"] = "reading"
     try:
-        await asyncio.to_thread(review_folder, folder, RESULTS / folder.name, model, max_claims, provider, plan_path, api_key)
-        JOBS[job_id]["status"] = "completed"
+        def on_progress(stage: str, done: int = 0, total: int = 0) -> None:
+            JOBS[job_id].update(stage=stage, done=done, total=total)
+
+        await asyncio.to_thread(review_folder, folder, RESULTS / folder.name, model, max_claims, provider, plan_path, api_key, on_progress)
+        JOBS[job_id].update(status="completed", stage="completed")
     except Exception as exc:
         JOBS[job_id].update(status="failed", error=f"{type(exc).__name__}: {exc}")
 
@@ -224,7 +227,7 @@ async def start_review(request) -> JSONResponse:
     if any(job["paper_id"] == folder.name and job["status"] in {"queued", "running"} for job in JOBS.values()):
         raise HTTPException(409, "Ya hay una revisión en curso para este paper.")
     job_id = uuid.uuid4().hex
-    JOBS[job_id] = {"id": job_id, "paper_id": folder.name, "status": "queued", "provider": provider}
+    JOBS[job_id] = {"id": job_id, "paper_id": folder.name, "status": "queued", "stage": "queued", "done": 0, "total": 0, "provider": provider}
     asyncio.create_task(_run_job(job_id, folder, provider, model, max_claims, plan_path, api_key))
     return JSONResponse(JOBS[job_id], status_code=202)
 

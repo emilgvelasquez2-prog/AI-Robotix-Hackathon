@@ -11,7 +11,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from openpyxl import load_workbook
 from pypdf import PdfReader
@@ -418,11 +418,15 @@ def render_dossier(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def review_folder(folder: Path, output: Path, model: str, max_claims: int, provider: str = "openai", plan_path: Path | None = None, api_key: str | None = None) -> dict[str, Any]:
+def review_folder(folder: Path, output: Path, model: str, max_claims: int, provider: str = "openai", plan_path: Path | None = None, api_key: str | None = None, on_progress: Callable[[str, int, int], None] | None = None) -> dict[str, Any]:
     pdf = folder / "paper.pdf"
     if not pdf.is_file():
         raise ValueError(f"Missing paper.pdf in {folder}")
+    if on_progress:
+        on_progress("reading", 0, 0)
     pages = read_pdf(folder, pdf)
+    if on_progress:
+        on_progress("planning", 0, 0)
     if plan_path is None:
         proposed = propose_claims(folder, pages, model, max_claims, provider, api_key)
     else:
@@ -430,7 +434,15 @@ def review_folder(folder: Path, output: Path, model: str, max_claims: int, provi
         if not isinstance(plan, dict) or plan.get("paper_id") != folder.name or not isinstance(plan.get("claims"), list):
             raise ValueError("Audit plan does not match the paper folder or lacks claims")
         proposed = plan["claims"][:max_claims]
-    claims = [evaluate(folder, pages, proposal, index) for index, proposal in enumerate(proposed, 1)]
+    claims = []
+    if on_progress:
+        on_progress("checking", 0, len(proposed))
+    for index, proposal in enumerate(proposed, 1):
+        claims.append(evaluate(folder, pages, proposal, index))
+        if on_progress:
+            on_progress("checking", index, len(proposed))
+    if on_progress:
+        on_progress("saving", len(proposed), len(proposed))
     report = {"paper_id": folder.name, "provider": provider, "model": model, "pdf_pages": len(pages), "inventory": inventory(folder), "claims": claims}
     output.mkdir(parents=True, exist_ok=True)
     (output / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
