@@ -315,7 +315,7 @@ async def download_report(request) -> FileResponse:
 
 
 async def homepage(request) -> FileResponse:
-    return FileResponse(FRONTEND / "index.html")
+    return FileResponse(FRONTEND / "index.html", headers={"Cache-Control": "no-store"})
 
 
 async def http_error(request, exc: HTTPException) -> JSONResponse:

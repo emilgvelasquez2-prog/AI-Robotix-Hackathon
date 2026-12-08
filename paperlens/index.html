@@ -7,8 +7,17 @@
   <meta name="description" content="PaperLens: revisión científica visual con evidencia rastreable y cálculos transparentes.">
   <title>PaperLens · Revisión científica visual</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/assets/styles.css">
-  <script src="/assets/app.js" defer></script>
+  <link rel="stylesheet" href="/assets/styles.css?v=0.5.1">
+  <script>
+    setTimeout(() => {
+      if (window.paperlensReady) return;
+      const status = document.getElementById("job-status");
+      if (status) status.textContent = "No se pudo iniciar PaperLens. Recarga la página; si continúa, reinicia el servidor.";
+      const nav = document.getElementById("paper-nav");
+      if (nav) nav.textContent = "No se pudieron cargar los documentos.";
+    }, 20000);
+  </script>
+  <script src="/assets/app.js?v=0.5.1" defer></script>
 </head>
 <body>
   <div class="ambient ambient-one" aria-hidden="true"></div>
@@ -25,7 +34,7 @@
 
       <div class="sidebar-heading"><span>MIS DOCUMENTOS</span><span id="paper-count">0</span></div>
       <nav class="paper-nav" id="paper-nav" aria-label="Papers disponibles">
-        <div class="sidebar-skeleton"></div><div class="sidebar-skeleton short"></div>
+        <p class="nav-empty">Tus documentos aparecerán aquí.</p>
       </nav>
     </aside>
 
@@ -52,7 +61,7 @@
           <section class="viewer-panel panel" aria-label="Visor del paper">
             <div class="panel-top"><div><h3>Documento</h3></div><span class="pdf-badge"><span>◫</span> PDF</span></div>
             <div class="viewer-toolbar"><div class="page-controls"><button class="toolbar-button" id="prev-page" aria-label="Página anterior" title="Página anterior">←</button><span class="page-label">Página <input id="page-input" type="number" min="1" value="1" aria-label="Página del PDF"> <span class="page-total">/ <span id="page-total">—</span></span></span><button class="toolbar-button" id="next-page" aria-label="Página siguiente" title="Página siguiente">→</button></div><div class="toolbar-right"><span class="annotation-count" id="annotation-count">— anotaciones</span><button class="toolbar-button focus-button" id="focus-toggle" aria-label="Ampliar visor" title="Ampliar visor">⤢</button></div></div>
-            <div class="paper-stage" id="paper-stage"><div class="stage-grid" aria-hidden="true"></div><div class="paper-loading" id="paper-loading"><span class="loading-lens"></span><strong>Enfocando el paper…</strong><span>Localizando la evidencia.</span></div><div class="paper-image-wrap" id="paper-image-wrap"><img id="paper-image" alt="Página del paper original con anotaciones" draggable="false"><div class="pdf-overlays" id="pdf-overlays"></div></div></div>
+            <div class="paper-stage" id="paper-stage"><div class="stage-grid" aria-hidden="true"></div><div class="paper-loading hidden" id="paper-loading"><span class="loading-lens"></span><strong id="paper-loading-title">Enfocando el paper…</strong><span id="paper-loading-detail">Localizando la evidencia.</span><button class="button button-outline" id="retry-page" type="button" hidden>Reintentar</button></div><div class="paper-image-wrap" id="paper-image-wrap"><img id="paper-image" alt="Página del paper original con anotaciones" draggable="false"><div class="pdf-overlays" id="pdf-overlays"></div></div></div>
             <div class="viewer-foot"><span><span class="foot-indicator"></span> Haz clic en un resaltado para ver el hallazgo</span></div>
           </section>
 

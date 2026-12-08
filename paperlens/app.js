@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const state = { papers: [], paper: null, selectedId: null, page: 1, pageData: null, requestId: 0, paperRequestId: 0, focused: false, jobTimer: null };
+const state = { papers: [], paper: null, selectedId: null, page: 1, pageData: null, requestId: 0, paperRequestId: 0, focused: false, jobTimer: null, pageTimer: null };
 const labels = {
   "Partially supported": ["Verificación parcial", "partial"],
   "Supported": ["Verificado", "supported"],
@@ -23,11 +23,20 @@ function slugNumber(paperId) {
   return match ? match[1] : "·";
 }
 async function getJSON(url) {
-  const response = await fetch(url, { cache: "no-store" });
-  let data;
-  try { data = await response.json(); } catch { throw new Error(`Error HTTP ${response.status}`); }
-  if (!response.ok) throw new Error(data.error || `Error HTTP ${response.status}`);
-  return data;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(url, { cache: "no-store", signal: controller.signal });
+    let data;
+    try { data = await response.json(); } catch { throw new Error(`Error HTTP ${response.status}`); }
+    if (!response.ok) throw new Error(data.error || `Error HTTP ${response.status}`);
+    return data;
+  } catch (error) {
+    if (error.name === "AbortError") throw new Error("El servidor tardó demasiado en responder. Reintenta o reinicia PaperLens.");
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 let toastTimer;
 function toast(message) {
@@ -143,9 +152,17 @@ function renderPageOverlays() {
   }
   $("pdf-overlays").innerHTML = fragments.join("");
 }
+function showPageError(message) {
+  $("paper-loading-title").textContent = "No se pudo abrir esta página";
+  $("paper-loading-detail").textContent = message;
+  $("retry-page").hidden = false;
+  $("paper-loading").classList.add("error");
+  $("paper-loading").classList.remove("hidden");
+}
 async function loadPage(number) {
   if (!state.paper) return;
   const requestId = ++state.requestId;
+  clearTimeout(state.pageTimer);
   const total = state.paper.page_count;
   state.page = Math.max(1, Math.min(Number(number) || 1, total));
   $("page-input").value = state.page;
@@ -153,6 +170,10 @@ async function loadPage(number) {
   $("prev-page").disabled = state.page === 1;
   $("next-page").disabled = state.page === total;
   $("paper-loading").classList.remove("hidden");
+  $("paper-loading").classList.remove("error");
+  $("paper-loading-title").textContent = "Enfocando el paper…";
+  $("paper-loading-detail").textContent = "Localizando la evidencia.";
+  $("retry-page").hidden = true;
   $("paper-image-wrap").classList.remove("loaded");
   try {
     const data = await getJSON(`/api/papers/${encodeURIComponent(state.paper.id)}/pages/${state.page}`);
@@ -161,19 +182,31 @@ async function loadPage(number) {
     $("annotation-count").textContent = `${data.annotations.length} ${data.annotations.length === 1 ? "anotación" : "anotaciones"}`;
     const img = $("paper-image");
     img.alt = `Página ${state.page} de ${total} del paper original, con ${data.annotations.length} anotaciones`;
+    let settled = false;
     img.onload = () => {
-      if (requestId !== state.requestId) return;
+      if (requestId !== state.requestId || settled) return;
+      settled = true;
+      clearTimeout(state.pageTimer);
       renderPageOverlays();
       $("paper-image-wrap").classList.add("loaded");
       $("paper-loading").classList.add("hidden");
     };
-    img.onerror = () => { if (requestId === state.requestId) toast("No se pudo mostrar esta página del PDF."); };
+    img.onerror = () => {
+      if (requestId !== state.requestId || settled) return;
+      settled = true;
+      clearTimeout(state.pageTimer);
+      showPageError("La imagen del PDF no se pudo cargar. Comprueba el archivo y reintenta.");
+    };
+    state.pageTimer = setTimeout(() => {
+      if (requestId !== state.requestId || settled) return;
+      settled = true;
+      showPageError("El servidor tardó demasiado en generar la vista. Reintenta.");
+    }, 30000);
     img.src = `${data.image_url}?selected=${encodeURIComponent(state.selectedId ?? "")}&v=${requestId}`;
     $("paper-stage").scrollTop = 0;
   } catch (error) {
     if (requestId === state.requestId) {
-      $("paper-loading").classList.add("hidden");
-      toast(error.message);
+      showPageError(error.message);
     }
   }
 }
@@ -326,6 +359,7 @@ function connectEvents() {
   $("prev-page").addEventListener("click", () => loadPage(state.page - 1));
   $("next-page").addEventListener("click", () => loadPage(state.page + 1));
   $("page-input").addEventListener("change", (event) => loadPage(event.target.value));
+  $("retry-page").addEventListener("click", () => loadPage(state.page));
   $("focus-toggle").addEventListener("click", () => {
     state.focused = !state.focused;
     $("workspace").classList.toggle("focused", state.focused);
@@ -349,8 +383,8 @@ function connectEvents() {
   });
 }
 async function boot() {
-  connectEvents();
   try {
+    connectEvents();
     const data = await getJSON("/api/papers");
     state.papers = data.papers;
     renderPaperNav();
@@ -360,6 +394,8 @@ async function boot() {
     setJobStatus(error.message, "failed");
     $("paper-loading").classList.add("hidden");
     toast(error.message);
+  } finally {
+    window.paperlensReady = true;
   }
 }
 boot();
