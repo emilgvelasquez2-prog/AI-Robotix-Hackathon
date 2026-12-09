@@ -72,6 +72,41 @@ function renderStats() {
   $("stat-unassessed").textContent = claims.filter((item) => item.verdict === "Cannot be assessed").length;
   $("finding-count").textContent = claims.length;
 }
+function renderVerdict() {
+  const banner = $("verdict-banner");
+  if (!banner) return;
+  const report = state.paper?.report;
+  const claims = report?.claims || [];
+  if (!report || !claims.length) { banner.hidden = true; return; }
+  banner.hidden = false;
+  const supported = claims.filter((c) => c.verdict === "Partially supported" || c.verdict === "Supported").length;
+  const discrepancy = claims.filter((c) => c.verdict === "Not supported").length;
+  const unassessed = claims.filter((c) => c.verdict === "Cannot be assessed").length;
+  let tone, icon, title, detail;
+  if (discrepancy > 0) {
+    tone = "warn"; icon = "!";
+    title = "Se encontraron discrepancias numéricas";
+    detail = `${discrepancy} de ${claims.length} cálculos verificados difieren del valor publicado más allá de la tolerancia. Revisa definiciones y redondeo antes de concluir un error del estudio.`;
+  } else if (supported > 0 && unassessed === 0) {
+    tone = "ok"; icon = "✓";
+    title = "Las cifras verificadas son consistentes";
+    detail = `Los ${supported} cálculos verificados coinciden dentro de la tolerancia. Esto confirma la aritmética interna del resumen publicado, no una réplica del análisis original.`;
+  } else if (supported > 0) {
+    tone = "partial"; icon = "◐";
+    title = "Algunas cifras consistentes";
+    detail = `${supported} de ${claims.length} cálculos coinciden; ${unassessed} no pudieron evaluarse con la evidencia suministrada.`;
+  } else {
+    tone = "unknown"; icon = "?";
+    title = "No se pudo evaluar de forma independiente";
+    detail = "Ningún cálculo pudo verificarse con la evidencia suministrada; el paper queda sin evaluar por esta herramienta.";
+  }
+  banner.classList.remove("tone-ok", "tone-warn", "tone-partial", "tone-unknown");
+  banner.classList.add("tone-" + tone);
+  $("verdict-icon").textContent = icon;
+  $("verdict-title").textContent = title;
+  $("verdict-detail").textContent = detail;
+}
+
 function renderHeading() {
   const paper = state.paper;
   $("paper-title").textContent = paper?.title || "Selecciona un paper";
@@ -240,11 +275,11 @@ async function selectPaper(id) {
     $("workspace").hidden = false;
     state.selectedId = state.paper.report?.claims[0]?.id ?? null;
     state.page = pageOf(state.paper.report?.claims[0]) || 1;
-    renderPaperNav(); renderHeading(); renderStats(); renderFindings(); renderDetail();
+    renderPaperNav(); renderHeading(); renderStats(); renderVerdict(); renderFindings(); renderDetail();
     await loadPage(state.page);
   } catch (error) {
     if (paperRequestId !== state.paperRequestId) return;
-    renderHeading(); renderStats(); renderFindings(); renderDetail();
+    renderHeading(); renderStats(); renderVerdict(); renderFindings(); renderDetail();
     toast(error.message);
   }
 }

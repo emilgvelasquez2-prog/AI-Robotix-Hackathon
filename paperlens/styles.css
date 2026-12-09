@@ -30,3 +30,20 @@
 @keyframes progress-slide{from{transform:translateX(-12%)}to{transform:translateX(190%)}}
 @media(max-width:900px){.ingest-panel{grid-template-columns:1fr}.paper-heading{align-items:flex-start;flex-direction:column}.paper-heading-actions{flex-wrap:wrap}}
 @media(max-width:600px){.run-controls{gap:8px}.run-controls select{flex:1}.run-controls input[type=password]{flex:1}.run-controls .button{width:100%}.stats-grid{display:grid;grid-template-columns:1fr 1fr}.stat-card{justify-content:flex-start}}
+
+/* Verdict banner */
+.verdict-banner{display:flex;align-items:flex-start;gap:14px;margin:0 0 18px;padding:15px 19px;border-radius:16px;border:1px solid #e4e8e1;background:var(--surface);box-shadow:0 6px 21px rgba(20,56,52,.035)}
+.verdict-banner[hidden]{display:none}
+.verdict-icon{flex:none;width:38px;height:38px;display:grid;place-items:center;border-radius:11px;font-size:19px;font-weight:800}
+.verdict-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
+.verdict-eyebrow{font-size:10px;letter-spacing:2px;font-weight:800;color:#72847e}
+.verdict-copy strong{font-family:Georgia,"Times New Roman",serif;font-size:19px;font-weight:600;letter-spacing:-.4px;line-height:1.2}
+.verdict-copy p{margin:2px 0 0;font-size:12px;line-height:1.5;color:#56706a;max-width:900px}
+.verdict-banner.tone-ok{border-color:#cfe6d6;background:#f2f8f3}
+.verdict-banner.tone-ok .verdict-icon{background:#e3f2ea;color:#27825b}
+.verdict-banner.tone-warn{border-color:#f0dcd2;background:#fbf4f0}
+.verdict-banner.tone-warn .verdict-icon{background:#f9e9e3;color:#bd6453}
+.verdict-banner.tone-partial{border-color:#f0e6cd;background:#fbf7ec}
+.verdict-banner.tone-partial .verdict-icon{background:#fbf0df;color:#b38337}
+.verdict-banner.tone-unknown{border-color:#e4e8e1;background:#f7f8f6}
+.verdict-banner.tone-unknown .verdict-icon{background:#eef1ee;color:#72847e}

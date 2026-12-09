@@ -400,6 +400,60 @@ def evaluate(folder: Path, pages: dict[int, str], proposal: dict[str, Any], numb
     return result
 
 
+def aggregate_verdict(report: dict[str, Any]) -> dict[str, Any]:
+    """Aggregate the per-claim checks into one overall paper assessment.
+
+    The verdict is deliberately conservative: a numerical contradiction is
+    reported as a discrepancy to inspect, a full match is reported as internal
+    consistency of the published summary (not a replication), and a paper with
+    no checkable claims stays unassessed.
+    """
+    claims = report.get("claims", [])
+    if not claims:
+        return {
+            "status": "no_claims",
+            "label": "Not assessable",
+            "summary": "No claims passed the planning stage, so the paper remains unassessed by this tool.",
+            "total": 0, "supported": 0, "contradicted": 0, "unassessable": 0,
+            "discrepancy_claims": [],
+        }
+    supported = sum(1 for c in claims if c.get("check_verdict") == "verified")
+    contradicted = sum(1 for c in claims if c.get("check_verdict") == "contradicted")
+    unassessable = sum(1 for c in claims if c.get("check_verdict") == "unassessable")
+    total = len(claims)
+    discrepancy_claims = [c for c in claims if c.get("check_verdict") == "contradicted"]
+    if contradicted > 0:
+        status, label = "discrepancies", "Numerical discrepancies found"
+        summary = (
+            f"{contradicted} of {total} checked calculations differ from the reported value beyond the "
+            "stated tolerance. Inspect the definitions, rounding and printed precision before inferring a "
+            "study-level error; this does not by itself prove the underlying analysis is wrong."
+        )
+    elif supported > 0 and unassessable == 0:
+        status, label = "consistent", "Checked figures are consistent"
+        summary = (
+            f"All {total} checked calculations agree within tolerance. This verifies the internal arithmetic "
+            "of the published summary, not a rerun of the original participant-level analysis."
+        )
+    elif supported > 0:
+        status, label = "partially_consistent", "Some figures consistent, others not assessable"
+        summary = (
+            f"{supported} of {total} checked calculations agree within tolerance; {unassessable} could not be "
+            "independently assessed from the supplied evidence."
+        )
+    else:
+        status, label = "not_assessable", "Could not be independently assessed"
+        summary = (
+            "No calculation could be verified from the supplied evidence, so the paper remains unassessed. "
+            "This is a coverage limit of the tool, not a judgement about the study."
+        )
+    return {
+        "status": status, "label": label, "summary": summary,
+        "total": total, "supported": supported, "contradicted": contradicted,
+        "unassessable": unassessable, "discrepancy_claims": discrepancy_claims,
+    }
+
+
 def render_dossier(report: dict[str, Any]) -> str:
     lines = [f"# Review dossier: {report['paper_id']}", "", "## Summary", "", "Automated first pass over the supplied paper. This is not a complete peer review.", "", "## Main claims and evidence checks", ""]
     for item in report["claims"]:
@@ -414,7 +468,16 @@ def render_dossier(report: dict[str, Any]) -> str:
         lines += [f"- Limit: {item['reason']}", ""]
     if not report["claims"]:
         lines += ["No claim passed the planning stage. The paper remains unassessed.", ""]
-    lines += ["## Data and code check", "", f"Inventoried {len(report['inventory'])} files. See `report.json` for hashes. Listed arithmetic and tabular calculations were executed when possible. Supplied code and full statistical pipelines were not run.", "", "## Reporting gaps", "", "Claims without verified locations or sufficient numeric inputs are marked Cannot be assessed. This version does not inspect figures visually or run R objects or author code.", "", "## Questions for the authors", "", "Which underlying participant-level data, analysis scripts, and exact preprocessing settings can be made available for independent reruns?", "", "## Recommendation", "", "No publication recommendation is made by this first-pass tool; a human reviewer must inspect the dossier and remaining evidence.", ""]
+    lines += ["## Data and code check", "", f"Inventoried {len(report['inventory'])} files. See `report.json` for hashes. Listed arithmetic and tabular calculations were executed when possible. Supplied code and full statistical pipelines were not run.", "", "## Reporting gaps", "", "Claims without verified locations or sufficient numeric inputs are marked Cannot be assessed. This version does not inspect figures visually or run R objects or author code.", "", "## Questions for the authors", "", "Which underlying participant-level data, analysis scripts, and exact preprocessing settings can be made available for independent reruns?", "", "## Final verdict"]
+    verdict = aggregate_verdict(report)
+    lines += ["", f"**Status: {verdict['label']}**", "", verdict["summary"], "", f"- Checked claims: {verdict['total']}", f"- Consistent within tolerance: {verdict['supported']}", f"- Discrepancies beyond tolerance: {verdict['contradicted']}", f"- Could not be assessed: {verdict['unassessable']}"]
+    if verdict["discrepancy_claims"]:
+        lines += ["", "Claims with discrepancies:", ""]
+        for c in verdict["discrepancy_claims"]:
+            computed = c.get("computed_value")
+            computed_text = f"{computed:.8g}" if isinstance(computed, (int, float)) else "n/a"
+            lines.append(f"- {c['id']}. {c['claim'] or 'Unspecified claim'} — reported {c.get('reported_value')}, computed {computed_text} ({c.get('source')})")
+    lines += ["", "## Recommendation", "", "No publication recommendation is made by this first-pass tool; a human reviewer must inspect the dossier and remaining evidence.", ""]
     return "\n".join(lines)
 
 
@@ -444,6 +507,7 @@ def review_folder(folder: Path, output: Path, model: str, max_claims: int, provi
     if on_progress:
         on_progress("saving", len(proposed), len(proposed))
     report = {"paper_id": folder.name, "provider": provider, "model": model, "pdf_pages": len(pages), "inventory": inventory(folder), "claims": claims}
+    report["verdict_summary"] = aggregate_verdict(report)
     output.mkdir(parents=True, exist_ok=True)
     (output / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     (output / "dossier.md").write_text(render_dossier(report), encoding="utf-8")
