@@ -265,54 +265,13 @@ def prompt_context(folder: Path, pages: dict[int, str]) -> tuple[str, str]:
 
 
 def build_prompt(folder: Path, pages: dict[int, str], max_claims: int) -> str:
-    """Build prompt for scientific review with better source verification."""
     pdf_text, data_text = prompt_context(folder, pages)
-    
-    return f"""You are conducting a scientific reproducibility audit. Your task is to verify claims using the provided sources.
-
-CRITICAL INSTRUCTIONS:
-1. Use ONLY the material provided below (PDF text and data previews)
-2. For each claim, you MUST provide:
-   - 'claim': Short description of the quantitative claim
-   - 'page': 1-based PDF page number where the claim appears
-   - 'quote': EXACT contiguous excerpt from that PDF page (minimum 12 characters)
-   - 'reported_value': The numeric value reported in the paper (or null if not numeric)
-   - 'operation': One of sum, difference, ratio, percent, percent_of_sum, mean, product, or null
-   - 'inputs': Array of numeric source cells from the provided data
-   - 'analysis': Tabular analysis object (or null if no tabular analysis applies)
-   - 'tolerance': Nonnegative absolute numeric tolerance for verification
-
-3. VERIFICATION REQUIREMENTS:
-   - The reported_value MUST appear as a numeral in the exact quote on the specified PDF page
-   - Do NOT propose calculated totals as if authors explicitly reported them
-   - For CSV input: {{'path':'data/file.csv','row':2,'column':3}} (1-based, includes header)
-   - For Excel input: {{'path':'data/file.xlsx','sheet':'Sheet1','cell':'B2'}}
-   - For percent_of_sum: first input is numerator, remaining inputs are summed for denominator
-   - Prefer 'analysis' over individual cells when table has independent observational rows
-
-4. ANALYSIS SCHEMA:
-   {{'path':'data/file.csv','sheet':null,'operation':'count|sum|mean|median|stdev|min|max|proportion|correlation|group_count|group_mean',
-     'column':'exact column name or null','other_column':'exact column name or null',
-     'filters':[{{'column':'exact name','operator':'eq|ne|gt|ge|lt|le','value':'literal value'}}],
-     'group_value':'literal value or null','numerator_value':'literal value or null','scale':'percent or null'}}
-
-5. IMPORTANT NOTES:
-   - Do NOT equate descriptive calculation with reproducing regression, model, or full study
-   - Use 'analysis' ONLY when operation truly matches published metric; otherwise null
-   - If no defensible calculation exists, set operation and analysis null, inputs []
-   - Include important unassessable claims rather than inventing evidence
-   - NEVER supply a number or location not visible in the provided material
-
-Return JSON only with key 'claims' (array of up to {max_claims} claims).
+    return f"""You are planning a reproducibility audit, not summarizing a paper. Use ONLY the material below. Cover up to {max_claims} important quantitative claims from methods, results, tables and figures. Return one JSON object with key 'claims' (array). Each claim has: 'claim' (short text), 'page' (1-based PDF page), 'quote' (an EXACT contiguous excerpt of at least 12 characters from that PDF page), 'reported_value' (number or null), 'operation' (one of sum, difference, ratio, percent, percent_of_sum, mean, product, or null), 'inputs' (array of numeric source cells), 'analysis' (a tabular analysis object or null), and 'tolerance' (nonnegative absolute numeric tolerance). The reported_value MUST occur as a numeral in the exact quote on the specified PDF page. Do not propose a total or percentage calculated from the paper's component numbers as though the authors explicitly reported it. For CSV input use {{'path':'data/file.csv','row':2,'column':3}} where row and column are 1-based and include the header row. For Excel input use {{'path':'data/file.xlsx','sheet':'Sheet1','cell':'B2'}}. For percent_of_sum, the first input is the numerator and all remaining inputs are summed for the denominator. Prefer analysis over individual cells when the table has independent observational rows. Analysis schema: {{'path':'data/file.csv','sheet':null,'operation':'count|sum|mean|median|stdev|min|max|proportion|correlation|group_count|group_mean','column':'exact column name or null','other_column':'exact column name or null','filters':[{{'column':'exact name','operator':'eq|ne|gt|ge|lt|le','value':'literal value'}}], 'group_value':'literal value or null', 'numerator_value':'literal value or null', 'scale':'percent or null'}}. A group_count counts rows with other_column equal to group_value; group_mean takes the mean of column within that group. Proportion counts numerator_value occurrences in column divided by selected rows; scale percent multiplies by 100. Use only column names and files present in TABLE SCHEMAS. Do not equate a descriptive calculation with reproducing a regression, model or full study. Use analysis ONLY when its specified operation truly matches the published metric; otherwise null. If no defensible calculation exists, set operation and analysis null and inputs []. Include important unassessable claims rather than inventing evidence. Never supply a number or location not visible below. Return JSON only.
 
 PAPER FOLDER: {folder.name}
-PAPER:
-{pdf_text}
-
-DATA PREVIEWS:
-{data_text}
+PAPER:\n{pdf_text}
+DATA PREVIEWS:\n{data_text}
 """
-
 
 
 def propose_claims(folder: Path, pages: dict[int, str], model: str, max_claims: int, provider: str = "openai", api_key: str | None = None) -> list[dict[str, Any]]:
@@ -362,7 +321,6 @@ def propose_claims(folder: Path, pages: dict[int, str], model: str, max_claims: 
 
 
 def evaluate(folder: Path, pages: dict[int, str], proposal: dict[str, Any], number: int) -> dict[str, Any]:
-    """Evaluate claim with deeper source verification."""
     result: dict[str, Any] = {
         "id": number,
         "claim": str(proposal.get("claim", ""))[:500],
@@ -373,125 +331,73 @@ def evaluate(folder: Path, pages: dict[int, str], proposal: dict[str, Any], numb
         "check_verdict": "unassessable",
         "reproduction_status": "not_run",
         "reason": "",
-        "verification_details": {},
     }
-    
-    # Step 1: Verify citation exists in PDF
     if not pdf_quote_exists(pages, proposal.get("page"), proposal.get("quote")):
         result["reason"] = "Proposed PDF quote or page could not be verified; no finding accepted."
-        result["verification_details"]["citation_check"] = "failed"
         return result
-    
     result["citation_verified"] = True
-    result["verification_details"]["citation_check"] = "passed"
-    
-    # Step 2: Verify reported value appears in quote
-    reported_value = proposal.get("reported_value")
-    if reported_value is not None:
-        try:
-            reported_num = float(reported_value)
-            if not reported_number_in_quote(reported_num, str(proposal["quote"])):
-                result["reason"] = "Reported value not found in verified PDF quote."
-                result["verification_details"]["value_check"] = "failed"
-                return result
-            result["verification_details"]["value_check"] = "passed"
-        except (ValueError, TypeError):
-            result["reason"] = "Invalid reported value format."
-            result["verification_details"]["value_check"] = "failed"
-            return result
-    
-    # Step 3: Check for tabular analysis
     if isinstance(proposal.get("analysis"), dict):
         try:
             from reproduction_engine import execute_table_analysis
-            
+
             trace = execute_table_analysis(folder, proposal["analysis"])
             computed = trace["value"]
             reported = float(proposal["reported_value"])
             tolerance = float(proposal.get("tolerance", 0))
-            
             if not all(map(math.isfinite, [computed, reported, tolerance])) or tolerance < 0:
                 raise ValueError("Nonfinite result or invalid tolerance")
-            
             if not reported_number_in_quote(reported, str(proposal["quote"])):
                 raise ValueError("Reported value is absent from verified PDF quote")
-            
             if tolerance > rounding_limit(reported, str(proposal["quote"])):
                 raise ValueError("Tolerance exceeds the rounding precision visible in the PDF")
-            
             delta = abs(computed - reported)
-            result.update({
-                "analysis": trace,
-                "operation": trace["operation"],
-                "reported_value": reported,
-                "computed_value": computed,
-                "absolute_difference": delta,
-                "tolerance": tolerance,
-                "reproduction_status": "tabular_recalculation",
-                "check_verdict": "verified" if delta <= tolerance else "contradicted",
-                "verdict": "Partially supported" if delta <= tolerance else "Not supported",
-                "reason": "The stated operation was rerun on supplied table rows and agrees within tolerance. This does not reproduce other methods or the full study." if delta <= tolerance else "The stated operation was rerun on supplied table rows and differs beyond tolerance. Inspect cohort definition, preprocessing and rounding before treating this as a paper error.",
-                "verification_details": {
-                    "tabular_analysis": "passed",
-                    "delta": delta,
-                    "within_tolerance": delta <= tolerance
-                }
-            })
+            result.update({"analysis": trace, "operation": trace["operation"], "reported_value": reported,
+                           "computed_value": computed, "absolute_difference": delta, "tolerance": tolerance,
+                           "reproduction_status": "tabular_recalculation",
+                           "check_verdict": "verified" if delta <= tolerance else "contradicted",
+                           "verdict": "Partially supported" if delta <= tolerance else "Not supported",
+                           "reason": "The stated operation was rerun on supplied table rows and agrees within tolerance. This does not reproduce other methods or the full study." if delta <= tolerance else "The stated operation was rerun on supplied table rows and differs beyond tolerance. Inspect cohort definition, preprocessing and rounding before treating this as a paper error."})
             return result
-            
         except (TypeError, ValueError, KeyError, IndexError, OSError) as exc:
             result["reason"] = f"Tabular analysis could not be validated: {exc}"
-            result["verification_details"]["tabular_analysis"] = "failed"
             return result
-    
-    # Step 4: Check for direct calculation
     operation = proposal.get("operation")
     inputs = proposal.get("inputs")
-    
     if operation is None or not isinstance(inputs, list) or not inputs:
         result["reason"] = "No independently computable result specified from the available data."
-        result["verification_details"]["calculation_check"] = "skipped"
         return result
-    
-    # Try to perform the calculation
     try:
-        computed = calculate(operation, inputs)
+        if len(inputs) > 12:
+            raise ValueError("Too many input cells")
+        values_and_locations = [read_numeric_cell(folder, item) for item in inputs]
+        computed = calculate(str(operation), [value for value, _ in values_and_locations])
         reported = float(proposal["reported_value"])
         tolerance = float(proposal.get("tolerance", 0))
-        
         if not all(map(math.isfinite, [computed, reported, tolerance])) or tolerance < 0:
             raise ValueError("Nonfinite result or invalid tolerance")
-        
         if not reported_number_in_quote(reported, str(proposal["quote"])):
-            raise ValueError("Reported value is absent from verified PDF quote")
-        
+            raise ValueError("Reported value is absent from the verified PDF quote")
         if tolerance > rounding_limit(reported, str(proposal["quote"])):
             raise ValueError("Tolerance exceeds the rounding precision visible in the PDF")
-        
-        delta = abs(computed - reported)
-        result.update({
-            "operation": operation,
-            "inputs": inputs,
-            "reported_value": reported,
-            "computed_value": computed,
-            "absolute_difference": delta,
-            "tolerance": tolerance,
-            "reproduction_status": "direct_calculation",
-            "check_verdict": "verified" if delta <= tolerance else "contradicted",
-            "verdict": "Partially supported" if delta <= tolerance else "Not supported",
-            "reason": "Direct calculation from provided inputs agrees within tolerance." if delta <= tolerance else "Direct calculation from provided inputs differs beyond tolerance.",
-            "verification_details": {
-                "direct_calculation": "passed",
-                "delta": delta,
-                "within_tolerance": delta <= tolerance
-            }
-        })
+    except (TypeError, ValueError, KeyError, IndexError, OSError) as exc:
+        result["reason"] = f"Calculation could not be validated: {exc}"
         return result
-        
-    except (TypeError, ValueError, KeyError, IndexError) as exc:
-        result["reason"] = f"Direct calculation failed: {exc}"
-        result["verification_details"]["direct_calculation"] = "failed"
-        return result
+    result.update({
+        "operation": operation,
+        "inputs": [{"value": value, "location": location} for value, location in values_and_locations],
+        "reported_value": reported,
+        "computed_value": computed,
+        "absolute_difference": abs(computed - reported),
+        "tolerance": tolerance,
+        "reproduction_status": "published_summary_recalculation",
+        "check_verdict": "verified" if abs(computed - reported) <= tolerance else "contradicted",
+        "verdict": "Partially supported" if abs(computed - reported) <= tolerance else "Not supported",
+        "reason": "Published summary arithmetic agrees within tolerance; original analysis was not rerun." if abs(computed - reported) <= tolerance else "Published summary arithmetic differs beyond tolerance; inspect definitions and rounding before inferring a study-level error.",
+    })
+    if proposal.get("source_provenance") == "paper_transcription":
+        result["source_provenance"] = "paper_transcription"
+        result["reason"] += " The CSV transcribes published numbers; this is an internal consistency check, not an independent replication."
+    return result
 
 
 def render_dossier(report: dict[str, Any]) -> str:
