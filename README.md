@@ -20,7 +20,7 @@ The overall result is summarized in three places so it is impossible to miss:
 - **`report.json`** — a `verdict_summary` object.
 - **Web UI** — a verdict banner: *discrepancies found* / *verified figures consistent* / *some consistent* / *not assessable*.
 
-> Honesty note: verifying a few numbers checks the internal arithmetic of the published summary. It does not replicate the original participant-level analysis, and the tool never presents a publication recommendation.
+> Honesty note: verifying a few numbers checks the internal arithmetic of the published summary. It does not replicate the original participant-level analysis. The dossier now includes a `## Recommendation` section that states a **tool-suggested editorial action** (Accept / Minor revision / Major revision) with a confidence level, derived only from the checks above and clearly labelled as not a peer-review decision.
 
 ## Install
 

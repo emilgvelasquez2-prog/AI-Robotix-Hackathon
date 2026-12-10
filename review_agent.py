@@ -454,10 +454,65 @@ def aggregate_verdict(report: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _spec_verdict(item: dict[str, Any]) -> str:
+    """Map an internal check_verdict to the dossier's spec verdict label."""
+    return {
+        "verified": "Verified",
+        "contradicted": "Contradicted",
+        "unassessable": "Cannot be assessed",
+    }.get(str(item.get("check_verdict")), "Cannot be assessed")
+
+
+def _claim_text(report: dict[str, Any]) -> str:
+    """Synthesize a <=150-word summary of what the paper claims, from its claims."""
+    claims = report.get("claims", [])
+    parts = [f"Claim {c['id']}: {c.get('claim', '')}".strip() for c in claims if c.get("claim")]
+    if not parts:
+        return "No claims passed the planning stage, so the paper remains unassessed by this tool."
+    text = " ".join(parts)
+    words = text.split()
+    if len(words) > 150:
+        text = " ".join(words[:150]) + " ..."
+    return text
+
+
+def _recommendation(report: dict[str, Any]) -> tuple[str, str, str]:
+    """Derive a tool-suggested editorial action and confidence from the evidence.
+
+    This is a transparent, evidence-tied suggestion, not a peer-review verdict.
+    """
+    aggregate = report.get("verdict_summary", {})
+    total = int(aggregate.get("total", 0))
+    supported = int(aggregate.get("supported", 0))
+    contradicted = int(aggregate.get("contradicted", 0))
+    unassessable = int(aggregate.get("unassessable", 0))
+    checkable = supported + contradicted
+    coverage = (checkable / total) if total else 0.0
+    if total == 0:
+        return ("Cannot assess", "low", "No claims passed the planning stage, so no editorial action can be supported.")
+    if contradicted > 0:
+        action = "Major revision"
+        confidence = "high" if coverage >= 0.5 else "medium"
+        rationale = f"{contradicted} of {total} claims show discrepancies beyond tolerance; resolve these before acceptance."
+    elif supported > 0 and unassessable == 0:
+        action = "Accept"
+        confidence = "high" if coverage >= 0.5 else "medium"
+        rationale = f"All {total} checkable claims agree within tolerance; internal arithmetic is consistent."
+    elif supported > 0:
+        action = "Minor revision"
+        confidence = "medium" if coverage >= 0.3 else "low"
+        rationale = f"{supported} of {total} claims agree; {unassessable} could not be assessed from supplied evidence."
+    else:
+        action = "Major revision"
+        confidence = "low"
+        rationale = f"None of {total} claims could be independently assessed; evidence is insufficient to support acceptance."
+    return (action, confidence, rationale)
+
+
 def render_dossier(report: dict[str, Any]) -> str:
-    lines = [f"# Review dossier: {report['paper_id']}", "", "## Summary", "", "Automated first pass over the supplied paper. This is not a complete peer review.", "", "## Main claims and evidence checks", ""]
-    for item in report["claims"]:
-        lines += [f"### {item['id']}. {item['claim'] or 'Unspecified claim'}", "", f"- Verdict: **{item['verdict']}**", f"- Source: {item['paper_location']}", f"- Verified PDF citation: {'yes' if item['citation_verified'] else 'no'}", f"- Quoted evidence: {json.dumps(item['quote'], ensure_ascii=False)}", f"- Reproduction status: {item['reproduction_status']}"]
+    lines = [f"# Review dossier: {report['paper_id']}", "", "## Summary", "", _claim_text(report), "", "## Main claims and evidence checks", ""]
+    for item in report.get("claims", []):
+        lines += [f"### {item['id']}. {item.get('claim') or 'Unspecified claim'}", "", f"- Verdict: **{_spec_verdict(item)}**", f"- Source: {item.get('paper_location', 'n/a')}", f"- Verified PDF citation: {'yes' if item.get('citation_verified') else 'no'}", f"- Quoted evidence: {json.dumps(item.get('quote', ''), ensure_ascii=False)}", f"- Reproduction status: {item.get('reproduction_status', 'not_run')}"]
         if "computed_value" in item:
             if "analysis" in item:
                 trace = item["analysis"]
@@ -465,10 +520,35 @@ def render_dossier(report: dict[str, Any]) -> str:
             else:
                 lines += [f"- Calculation: `{item['operation']}` on " + ", ".join(f"{v['value']} ({v['location']})" for v in item["inputs"])]
             lines += [f"- Reported: {item['reported_value']}; computed: {item['computed_value']:.8g}; absolute difference: {item['absolute_difference']:.8g}; tolerance: {item['tolerance']}"]
-        lines += [f"- Limit: {item['reason']}", ""]
-    if not report["claims"]:
+        lines += [f"- Limit: {item.get('reason', 'n/a')}", ""]
+    if not report.get("claims"):
         lines += ["No claim passed the planning stage. The paper remains unassessed.", ""]
-    lines += ["## Data and code check", "", f"Inventoried {len(report['inventory'])} files. See `report.json` for hashes. Listed arithmetic and tabular calculations were executed when possible. Supplied code and full statistical pipelines were not run.", "", "## Reporting gaps", "", "Claims without verified locations or sufficient numeric inputs are marked Cannot be assessed. This version does not inspect figures visually or run R objects or author code.", "", "## Questions for the authors", "", "Which underlying participant-level data, analysis scripts, and exact preprocessing settings can be made available for independent reruns?", "", "## Final verdict"]
+    verified = [c for c in report.get("claims", []) if c.get("check_verdict") == "verified"]
+    failed = [c for c in report.get("claims", []) if c.get("check_verdict") == "contradicted"]
+    not_run = [c for c in report.get("claims", []) if c.get("check_verdict") == "unassessable"]
+    lines += ["## Data and code check", "", f"Inventoried {len(report.get('inventory', []))} files (see `report.json` for hashes). Arithmetic and tabular checks executed where inputs allowed: {len(verified)} verified, {len(failed)} failed beyond tolerance, {len(not_run)} could not be run. Supplied code and full statistical pipelines were not executed.", ""]
+    lines += ["## Reporting gaps", "", "**Documented problems (verified location, but a discrepancy or failed check):**"]
+    documented_problems = [c for c in failed if c.get("citation_verified")]
+    if documented_problems:
+        for c in documented_problems:
+            lines.append(f"- Claim {c['id']}: {c.get('reason', '')}")
+    else:
+        lines.append("- None identified.")
+    lines += ["", "**Missing information (unverified location or insufficient numeric inputs):**"]
+    missing_information = [c for c in not_run]
+    if missing_information:
+        for c in missing_information:
+            lines.append(f"- Claim {c['id']}: {c.get('reason', '')}")
+    else:
+        lines.append("- None identified.")
+    lines += ["", "This version does not inspect figures visually or run R objects or author code.", ""]
+    lines += ["## Questions for the authors", ""]
+    if missing_information:
+        lines.append("- Which participant-level data, analysis scripts, and exact preprocessing settings back the claims marked above, so they can be independently rerun?")
+    lines.append("- Can you provide the exact cohort definitions, unit conventions, and rounding rules used for each reported summary statistic?")
+    lines.append("- Are any reported figures derived from simulations or models not included in the supplied materials?")
+    lines.append("")
+    lines += ["## Final verdict"]
     verdict = aggregate_verdict(report)
     lines += ["", f"**Status: {verdict['label']}**", "", verdict["summary"], "", f"- Checked claims: {verdict['total']}", f"- Consistent within tolerance: {verdict['supported']}", f"- Discrepancies beyond tolerance: {verdict['contradicted']}", f"- Could not be assessed: {verdict['unassessable']}"]
     if verdict["discrepancy_claims"]:
@@ -477,7 +557,9 @@ def render_dossier(report: dict[str, Any]) -> str:
             computed = c.get("computed_value")
             computed_text = f"{computed:.8g}" if isinstance(computed, (int, float)) else "n/a"
             lines.append(f"- {c['id']}. {c['claim'] or 'Unspecified claim'} — reported {c.get('reported_value')}, computed {computed_text} ({c.get('source')})")
-    lines += ["", "## Recommendation", "", "No publication recommendation is made by this first-pass tool; a human reviewer must inspect the dossier and remaining evidence.", ""]
+    lines.append("")
+    action, confidence, rationale = _recommendation(report)
+    lines += ["## Recommendation", "", f"**Suggested editorial action: {action}** (confidence: {confidence})", "", rationale, "", "This is a tool-generated suggestion derived from the checks above, not a peer-review decision; a human reviewer must inspect the dossier and remaining evidence.", ""]
     return "\n".join(lines)
 
 
@@ -515,6 +597,74 @@ def review_folder(folder: Path, output: Path, model: str, max_claims: int, provi
     return report
 
 
+def build_collection_summary(reports: list[dict[str, Any]]) -> dict[str, Any]:
+    """Cross-paper synthesis: conflicting findings, shared data, further evidence needed.
+
+    Deterministic and honest: only reports what the per-paper checks support.
+    """
+    conflicting: list[dict[str, Any]] = []
+    further_evidence: list[str] = []
+    by_sha: dict[str, list[str]] = {}
+    per_paper: list[dict[str, Any]] = []
+    for report in reports:
+        paper = report.get("paper_id", "?")
+        claims = report.get("claims", [])
+        contradicted = [c for c in claims if c.get("check_verdict") == "contradicted"]
+        unassessable = [c for c in claims if c.get("check_verdict") == "unassessable"]
+        verdict = report.get("verdict_summary", {}).get("label", "unknown")
+        per_paper.append({"paper_id": paper, "verdict": verdict, "claims": len(claims),
+                          "contradicted": len(contradicted), "unassessable": len(unassessable)})
+        if contradicted:
+            conflicting.append({"paper_id": paper, "count": len(contradicted),
+                                "claims": [c.get("claim", "") for c in contradicted]})
+        for c in unassessable:
+            reason = c.get("reason", "").strip()
+            if reason:
+                further_evidence.append(f"{paper}, claim {c.get('id')}: {reason}")
+        for entry in report.get("inventory", []):
+            sha = entry.get("sha256")
+            rel = entry.get("path")
+            if sha and rel:
+                by_sha.setdefault(sha, []).append(f"{paper}:{rel}")
+    shared_data = [{"sha256": sha, "references": refs} for sha, refs in by_sha.items() if len(refs) > 1]
+    return {
+        "per_paper": per_paper,
+        "conflicting_findings": conflicting,
+        "shared_data": shared_data,
+        "further_evidence_needed": further_evidence,
+    }
+
+
+def render_collection_markdown(summary: dict[str, Any]) -> str:
+    lines = ["# Collection summary", "",
+             "Cross-paper synthesis of the automated checks. This is not a peer review.", ""]
+    lines.append("## Per-paper verdicts")
+    for p in summary["per_paper"]:
+        lines.append(f"- {p['paper_id']}: {p['verdict']} ({p['claims']} claims, {p['contradicted']} contradicted, {p['unassessable']} unassessable)")
+    lines.append("")
+    lines.append("## Conflicting findings across papers")
+    if summary["conflicting_findings"]:
+        for c in summary["conflicting_findings"]:
+            lines.append(f"- {c['paper_id']}: {c['count']} claim(s) differ beyond tolerance")
+    else:
+        lines.append("- No numerical discrepancies found across the checked papers.")
+    lines.append("")
+    lines.append("## Studies that share the same data")
+    if summary["shared_data"]:
+        for s in summary["shared_data"]:
+            lines.append(f"- Data file SHA-256 {s['sha256'][:12]}… referenced by: {', '.join(s['references'])}")
+    else:
+        lines.append("- No shared data files detected by content hash.")
+    lines.append("")
+    lines.append("## Further evidence needed")
+    if summary["further_evidence_needed"]:
+        for e in summary["further_evidence_needed"]:
+            lines.append(f"- {e}")
+    else:
+        lines.append("- None identified from the supplied evidence.")
+    return "\n".join(lines) + "\n"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Create source-checked first-pass review dossiers")
     parser.add_argument("--input", type=Path, required=True, help="Paper folder or parent collection folder")
@@ -539,10 +689,12 @@ def main(argv: list[str] | None = None) -> int:
         model = "source-checked-local-plan"
         args.provider = "local"
     results = []
+    reports = []
     for folder in folders:
         print(f"Reviewing {folder.name}...", flush=True)
         try:
             report = review_folder(folder, args.output / folder.name, model, args.max_claims, args.provider, args.plan)
+            reports.append(report)
             results.append({"paper_id": folder.name, "status": "completed", "claims": len(report["claims"]), "recalculated": sum(item["reproduction_status"] == "published_summary_recalculation" for item in report["claims"])})
         except Exception as exc:
             dest = args.output / folder.name
@@ -554,12 +706,10 @@ def main(argv: list[str] | None = None) -> int:
             results.append({"paper_id": folder.name, "status": "failed", "error": f"{type(exc).__name__}: {exc}"})
             print(f"  Failed: {exc}", file=sys.stderr)
     args.output.mkdir(parents=True, exist_ok=True)
-    (args.output / "collection_summary.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
-    summary_lines = ["# Collection run summary", "", "This file reports execution status only; cross-paper scientific synthesis requires further review.", ""]
-    for item in results:
-        detail = f"{item['claims']} proposed claims, {item['recalculated']} summary calculations completed" if item["status"] == "completed" else item["error"]
-        summary_lines.append(f"- {item['paper_id']}: {item['status']} — {detail}")
-    (args.output / "collection_summary.md").write_text("\n".join(summary_lines) + "\n", encoding="utf-8")
+    collection = build_collection_summary(reports)
+    collection["execution"] = results
+    (args.output / "collection_summary.json").write_text(json.dumps(collection, indent=2), encoding="utf-8")
+    (args.output / "collection_summary.md").write_text(render_collection_markdown(collection), encoding="utf-8")
     return 1 if any(item["status"] == "failed" for item in results) else 0
 
 

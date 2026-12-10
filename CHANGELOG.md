@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1
+
+- **Spec-aligned review dossier** — `dossier.md` now contains every section the hackathon brief asks for:
+  - `## Summary` (≤150 words synthesised from the paper's claims).
+  - `## Main claims and evidence checks` — numbered claims, each with a `Verified` / `Contradicted` / `Cannot be assessed` verdict and its exact source citation.
+  - `## Data and code check` — what was verified, what failed beyond tolerance, and what could not be run.
+  - `## Reporting gaps` — documented problems kept separate from missing information.
+  - `## Questions for the authors`.
+  - `## Recommendation` — a tool-suggested editorial action (Accept / Minor revision / Major revision) with a confidence level, explicitly labelled as not a peer-review decision.
+- **Collection summary** — `collection_summary.{json,md}` now synthesises across papers: conflicting findings, studies that share the same data (by content hash), and the further evidence needed.
+
 ## 1.0 (final)
 
 - **Final verdict** surfaced in three places so the result is unambiguous:
