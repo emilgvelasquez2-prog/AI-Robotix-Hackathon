@@ -10,4 +10,6 @@
 __pycache__/
 *.py[cod]
 /outputs_test/
+/outputs_gemini_test/
+/outputs_gemini_full/
 *.bak
