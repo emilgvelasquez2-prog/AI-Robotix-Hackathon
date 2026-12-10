@@ -1,21 +1,45 @@
-# PaperLens: visual scientific review
+# PaperLens — visual scientific review
 
-**Version 0.5** accepts a PDF plus supporting tables or a ZIP, launches a review from the browser, and shows the original PDF beside each finding. The selected AI proposes important quantitative claims and a calculation plan. Python verifies the exact quote and reported number, then executes supported calculations on supplied CSV/Excel rows or individual cells. Each result records its source hash, operation, inputs or filters, row count, difference and evidence limit. A numerical match is a verification of that specific calculation, not a claim that the full study has been reproduced.
+**Version 1.0 (final).** PaperLens takes a scientific PDF plus any supporting materials — tables, data, code, corrections — and runs a bounded, evidence-first review from the browser or the command line. Every finding is shown beside the original PDF page, each quote is verified against the exact page, and only calculations that can actually be reproduced from the supplied files are executed. A numerical match verifies that specific calculation; it is **not** a claim that the whole study was reproduced.
+
+It works with **any paper**, not only the competition samples, and you can **attach extra sources** (supplements, data, code) alongside the PDF.
+
+---
+
+## What it checks
+
+1. Inventories files and SHA-256 hashes; extracts `paper.pdf` text page by page.
+2. Sends the model bounded PDF text, supplement excerpts, the file inventory, table schemas and small CSV/XLS/XLSX previews, and asks for exact PDF quotes plus a defensible calculation plan.
+3. Rejects a proposed citation if the quote is not on the proposed PDF page, or if the reported number is absent from that quote.
+4. Reads cells directly and runs `sum`, `difference`, `ratio`, `percent`, `percent_of_sum`, `mean`, `product`; or `count`, `sum`, `mean`, `median`, `stdev`, `min`, `max`, `proportion`, `correlation`, `group_count`, `group_mean` across table rows with up to four filters. Rejects missing columns, non-numeric values, path escapes, invalid tolerances and unsupported operations. Uploaded code is inventoried but **never executed**.
+5. Reports computed value, published value, tolerance, source location + SHA-256, row counts and a conservative verdict. The JSON includes `check_verdict` (`verified` / `contradicted` / `unassessable`) and `reproduction_status`.
+
+The overall result is summarized in three places so it is impossible to miss:
+
+- **Dossier** — a `## Final verdict` section (`Status: …`).
+- **`report.json`** — a `verdict_summary` object.
+- **Web UI** — a verdict banner: *discrepancies found* / *verified figures consistent* / *some consistent* / *not assessable*.
+
+> Honesty note: verifying a few numbers checks the internal arithmetic of the published summary. It does not replicate the original participant-level analysis, and the tool never presents a publication recommendation.
 
 ## Install
 
-Use Python 3.11 or newer on Windows, macOS, or Linux. Clone this repository, then run:
+Use Python 3.11 or newer on Windows, macOS, or Linux.
 
 ```bash
 python -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
-Activate `.venv` first if your system requires it. On Windows, `py -3.14 -m pip install -r requirements.txt` is also supported.
+Activate `.venv` first if your system requires it. On Windows, `py -3.14 -m pip install -r requirements.txt` also works.
 
-Download the five-paper ZIP through the competition and extract `AI_Robotix_Hackathon_Papers/` beside this README. Competition data are ignored by Git and are not in this repository.
+Download the five-paper ZIP through the competition and extract `AI_Robotix_Hackathon_Papers/` beside this README. Competition data are git-ignored and are **not** part of this repository.
 
-For the default Gemini provider, create a key in [Google AI Studio](https://aistudio.google.com/api-keys) in a project that has access to the free tier. Set it as an environment variable **in your terminal session**; do not paste it into code, `.env.example`, GitHub, or a Kaggle Writeup:
+## Set an API key (terminal session only)
+
+The default provider is **Gemini**. Create a key in [Google AI Studio](https://aistudio.google.com/api-keys) and set it as an environment variable **in the same terminal that runs PaperLens**. Never paste it into code, `.env.example`, GitHub, or a Kaggle Writeup.
+
+**PowerShell**
 
 ```powershell
 $secret = Read-Host "Gemini API key" -AsSecureString
@@ -23,76 +47,102 @@ $env:GEMINI_API_KEY = [System.Net.NetworkCredential]::new("", $secret).Password
 Remove-Variable secret
 ```
 
-For macOS/Linux, use `export GEMINI_API_KEY="your-key-here"`. Free-tier availability and limits depend on the project and region. Google's free tier may use submitted content to improve its products; check whether that is acceptable for the material you submit. The program sends bounded paper and supplement text, table schemas and data previews to the selected model; the full uploaded files remain local.
+**macOS / Linux**
 
-To use OpenAI instead, set `OPENAI_API_KEY` in the same manner and add `--provider openai` to the run command. OpenAI API billing is separate from a ChatGPT subscription. For a later, more demanding check, set `ANTHROPIC_API_KEY` and use `--provider anthropic`; its default model is `claude-opus-5-5`. The browser also accepts a key for a single review on this local server; it clears the field after submission and does not save the key to disk.
+```bash
+export GEMINI_API_KEY="your-key-here"
+```
+
+Other providers: set `OPENAI_API_KEY` and add `--provider openai`, or set `ANTHROPIC_API_KEY` and use `--provider anthropic`. The browser UI also accepts a key for a single review and clears the field after submission; it is never saved to disk.
+
+Free-tier availability and limits depend on the project and region. Google's free tier may use submitted content to improve its products — check whether that is acceptable for the material you submit. PaperLens sends bounded paper/supplement text, table schemas and data previews to the selected model; the full uploaded files stay local.
 
 ## Run
 
 Start with one paper to check setup and cost:
 
-```powershell
-py -3.14 review_agent.py --provider gemini --input "AI_Robotix_Hackathon_Papers/01_Meigs_2008_Type_2_Diabetes" --output outputs
+```bash
+python review_agent.py --provider gemini --input "AI_Robotix_Hackathon_Papers/01_Meigs_2008_Type_2_Diabetes" --output outputs
 ```
 
-Then run the full collection:
+Then the full collection:
 
-```powershell
-py -3.14 review_agent.py --provider gemini --input AI_Robotix_Hackathon_Papers --output outputs
+```bash
+python review_agent.py --provider gemini --input AI_Robotix_Hackathon_Papers --output outputs
 ```
 
-On macOS/Linux, replace `py -3.14` with `python`. The configured default provider is Gemini with model `gemini-3.5-flash-lite`; OpenAI uses `gpt-6.2-sol`; Anthropic uses `claude-opus-5-5`. Optional flags: `--model` and `--max-claims` (default 12, maximum 30). Each paper gets `outputs/<folder>/dossier.md` and `report.json`; `outputs/collection_summary.md` and `.json` list success or failure. An API or extraction failure still produces an error dossier for that paper. The process returns a nonzero exit code if any paper fails.
+On macOS/Linux replace `py -3.14` with `python`. Flags:
+
+| Flag | Meaning | Default |
+|---|---|---|
+| `--input` | Paper folder, or a parent collection folder | required |
+| `--output` | Output directory | `outputs` |
+| `--provider` | `gemini`, `openai`, `anthropic` | `gemini` |
+| `--model` | Override the provider's default model | provider default |
+| `--max-claims` | Quantitative claims per paper (1–30) | `12` |
+| `--plan` | Run a source-checked local audit plan, **no API call** | — |
+
+Each paper produces `outputs/<folder>/dossier.md` and `report.json`; `outputs/collection_summary.md` and `.json` list success or failure. An API or extraction failure still produces an error dossier for that paper, and the process returns a nonzero exit code if any paper fails.
+
+Default models: Gemini `gemini-3.5-flash-lite`, OpenAI `gpt-6.2-sol`, Anthropic `claude-opus-5-5`.
+
+### Run without an API key (offline smoke test)
+
+The Meigs starter paper ships with a checked local audit plan. This verifies four Figure 1 consistency checks with **no API key and no cost**:
+
+```bash
+python review_agent.py --input "AI_Robotix_Hackathon_Papers/01_Meigs_2008_Type_2_Diabetes" --output outputs --plan "audits/01_Meigs_2008_Type_2_Diabetes.json"
+```
+
+The CSV in that plan transcribes published summary numbers, so a match shows internal consistency, not independent replication of the Framingham participant-level analysis.
 
 ## PaperLens visual workspace
 
 Launch the local interface:
 
-```powershell
-py -3.14 paperlens_server.py
+```bash
+python paperlens_server.py
 ```
 
-The Meigs starter paper also has a checked local audit plan. To regenerate its four Figure 1 consistency checks without an API key or API cost:
+Open `http://localhost:8502` (binds to `127.0.0.1`; change the port with `--port`). Upload **one main PDF** and optional CSV/Excel/text/code files in the same picker, or **one ZIP** containing `paper.pdf` and all its materials. Selection uploads and opens the document automatically. Choose Gemini, OpenAI or Anthropic, enter an API key if needed, and press **Analizar**.
 
-```powershell
-py -3.14 review_agent.py --input "AI_Robotix_Hackathon_Papers\01_Meigs_2008_Type_2_Diabetes" --output outputs --plan "audits\01_Meigs_2008_Type_2_Diabetes.json"
-```
+The progress bar names the real stage — reading, planning with AI, checking each claim, saving — and never invents a percentage while waiting for an API response. Reviewed papers show clickable source highlights, the quote, reported vs recomputed values, the inputs/execution trace, and evidence limits. **Download PDF comentado** exports an annotated copy of the original; the original file is never modified.
 
-The CSV in this plan transcribes published summary numbers. Matching the paper therefore shows internal consistency, not independent replication of the Framingham participant-level analysis.
+The interface lists only documents uploaded through this version of PaperLens; the five starter papers remain available through the command-line reviewer. Uploaded files live in the git-ignored `uploads/` folder and results in the git-ignored `outputs/` folder. Stop the server with Ctrl+C.
 
-Open `http://localhost:8502`. Choose **one main PDF** and optional CSV/Excel/text/code files in the same picker, or choose **one ZIP** with `paper.pdf` and all its materials. Selection uploads and opens the document automatically. Choose Gemini, OpenAI or Anthropic, enter an API key if needed, and press **Analizar**. The key can also be set in the **same terminal that starts this server**; a key set in another PowerShell window is not inherited. The progress bar names the current stage: reading, planning with AI, checking each claim, and saving. It does not invent a percentage while waiting for an API response.
+Colors: **red** = possible numeric discrepancy, **green** = checked calculation, **amber** = not assessable yet. If the PDF text renderer cannot locate an exact quote, the exported PDF leaves a page note instead of marking unrelated text. The UI visualizes the agent's findings; it does not assert author corrections on its own.
 
-If the page shows an empty document view or keeps its loading indicator before you have uploaded anything, refresh the browser with Ctrl+F5. If it still cannot load the document list, restart the local server and reopen `http://localhost:8502`. The interface now reports startup and PDF preview failures instead of leaving an endless spinner.
-
-The interface lists **only documents uploaded through this version of PaperLens**; starter papers and older test imports are hidden. It opens PDFs without a review; reviewed papers show clickable source highlights, the quote, reported and recomputed values, inputs or table execution trace, and evidence limits. Download **PDF comentado** to get a copy of the original with native annotations. The original file is never modified. The server binds to `127.0.0.1` by default, and the viewer checks the PDF hash against the review's inventory before displaying findings. Uploaded files are stored in the ignored `uploads/` folder on this computer; outputs are in the ignored `outputs/` folder. This is a local app, so other devices need their own clone and material files or a future deployment. The five starter papers and the Meigs local plan remain available only through the command-line reviewer.
-
-Colors: red means a possible numeric discrepancy, green means a checked calculation, amber means the finding cannot yet be assessed. If the PDF text renderer cannot locate an exact quote, the exported PDF leaves a page note instead of silently marking unrelated text. The UI visualizes the agent's findings; it does not assert author corrections on its own. Stop the server with Ctrl+C. The earlier Streamlit interface remains available with `py -3.14 -m streamlit run review_viewer.py`.
+The earlier Streamlit interface remains available with `python -m streamlit run review_viewer.py`.
 
 ## What this version checks
 
 1. Inventory files and SHA-256 hashes; extract `paper.pdf` text page by page.
-2. Show the model bounded PDF text, supplement excerpts, file inventory, table schemas and small CSV/XLS/XLSX previews. Ask for exact PDF quotes and a defensible calculation plan.
-3. Reject a proposed citation if the quote does not occur on the proposed PDF page. Reject a reported number if it is absent from that quote.
-4. Read cells directly and run `sum`, `difference`, `ratio`, `percent`, `percent_of_sum`, `mean`, or `product`; or execute `count`, `sum`, `mean`, `median`, `stdev`, `min`, `max`, `proportion`, `correlation`, `group_count`, or `group_mean` across table rows with up to four specified filters. Reject missing columns, nonnumeric values, path escapes, invalid tolerances, and unsupported operations. Uploaded code is inventoried but never executed.
-5. Report the computed value, published value, tolerance bounded by printed precision, source location and SHA-256, row counts, and a conservative verdict. The JSON includes `check_verdict` (`verified`, `contradicted`, `unassessable`) for the specific calculation and `reproduction_status` for its scope.
+2. Bound the model's view to PDF text, supplement excerpts, file inventory, table schemas and small data previews; ask for exact quotes and a defensible calculation plan.
+3. Verify the exact quote and its page, and that the reported number appears in that quote.
+4. Execute allowed operations over real cells/rows; record file, SHA-256, sheet/columns, filters, rows used, computed value, difference and tolerance.
+5. Report a conservative verdict, separating `check_verdict` (that calculation) from `reproduction_status` (its scope).
 
-The model cannot execute arbitrary code. Source files remain local; text excerpts and data previews are sent to the selected API for claim planning. No web retrieval is performed by this version.
+The model cannot execute arbitrary code. Source files remain local; only bounded excerpts and data previews are sent to the selected API. No web retrieval is performed.
 
 ## Limits and documented failure
 
-This is a **working first version**, not a universal reproduction engine. It does not run author R code or full statistical pipelines, inspect figures visually, fetch cited public files, verify qualitative methods, or write a substantive cross-paper synthesis. It proposes at most 12 claims by default rather than exhaustively checking every statement. PDF text extraction can mangle characters or tables. If the model quotes a visually correct sentence with different extracted characters, the validator rejects it and marks the claim **Cannot be assessed**. That is a documented false negative: it sacrifices coverage to avoid accepting an invented citation. Likewise, a calculation using only values transcribed from the paper checks internal arithmetic, not the original participant-level analysis.
+This is a **working first version**, not a universal reproduction engine. It does not run author R code or full statistical pipelines, inspect figures visually, fetch cited public files, verify qualitative methods, or write a cross-paper synthesis. It proposes at most `--max-claims` (default 12) claims per run rather than exhaustively checking every statement. PDF text extraction can mangle characters or tables; if the model quotes a visually correct sentence with different extracted characters, the validator rejects it and marks the claim **Cannot be assessed** — a documented false negative that sacrifices coverage to avoid accepting an invented citation. A calculation using only values transcribed from the paper checks internal arithmetic, not the original participant-level analysis.
 
-**Observed failure in the first live run (Meigs):** the model proposed totals of 2,434 participants and 255 cases from the three Figure 1B groups, but cited a sentence containing only the component counts. Both claims were marked Cannot be assessed. A checked local plan verifies four explicitly reported Figure 1 numbers without an API call. The model prompt now requires the reported number in the exact source quote; a new live model run is still needed to evaluate that change and the new tabular plans.
+Some papers may therefore receive few or no checked claims. The output is meant for human inspection, not an automatic publication decision. See [APPROACH.md](APPROACH.md) for next implementation steps.
 
-Some papers may therefore receive few or no checked claims. The output is meant for human inspection, not an automatic publication decision. See [APPROACH.md](APPROACH.md) for the next implementation steps.
-
-## Test without API usage
+## Tests
 
 ```bash
 python -m unittest discover -s tests -v
+node --check paperlens/app.js
 ```
 
 The tests use mocked model clients and temporary PDFs. They check arithmetic, source validation, path safety, the PaperLens API, annotated PDF export, and opening papers without reports. They do not establish that a live model returns correct plans; test one paper before running the collection.
 
 ## Model and cost disclosure
 
-Default model: Google `gemini-3.5-flash-lite`, accessed through the Google Gen AI Python SDK. Google's free tier depends on rate limits and regional availability. Optional models: OpenAI `gpt-6.2-sol` and Anthropic `claude-opus-5-5`, each using its official Python SDK. [Anthropic's model table](https://platform.claude.com/docs/en/models/overview) currently lists Opus 5.5 at US$4 per million input tokens and US$20 per million output tokens. For illustration, 50,000 input tokens and 3,000 output tokens would cost about US$0.26 before any other applicable charges. Actual usage depends on the paper, model response, and retries. Use the free or low-cost model while building; reserve Opus for targeted final checks. An Opus integration test uses a mock client, so no live Opus call or charge has been made here. Record `python -m pip freeze` and provider usage with a judged run.
+Default model: Google `gemini-3.5-flash-lite` via the Google Gen AI Python SDK. Optional: OpenAI `gpt-6.2-sol` and Anthropic `claude-opus-5-5`, each via its official SDK. Google's free tier depends on rate limits and regional availability. Anthropic's pricing is listed at [their model table](https://platform.claude.com/docs/en/models/overview); for illustration, 50,000 input tokens and 3,000 output tokens would cost about US$0.26 before other charges. Use the free or low-cost model while building; reserve Opus for targeted final checks. The Opus integration test uses a mock client, so no live Opus call or charge has been made here. Record `python -m pip freeze` and provider usage with a judged run.
+
+## Repository hygiene
+
+`uploads/`, `outputs/` and `AI_Robotix_Hackathon_Papers/` are git-ignored. The repository syncs code and documentation only — no papers, results, or keys. Never commit credentials; a key entered in the web UI is used only for that execution.
